@@ -43,8 +43,8 @@ sudo ./install.sh [--with-deps] [--with-recon] [--prefix DIR] [--no-link]
   `/usr/local/bin/nmapReconFlow`.
 - `--with-deps`: bash, nmap, curl, DNS tools, ping, xsltproc, perl.
 - `--with-recon`: ffuf, gobuster, nikto, whatweb, sslscan, smbclient, smbmap,
-  ldap-utils, snmp, dnsrecon, nfs-common, hydra, ssh-audit, enum4linux-ng,
-  exploitdb, nuclei, gowitness, wordlists/seclists (Debian family). Each
+  ldap-utils, snmp, dnsrecon, nfs-common, ssh-audit, enum4linux-ng,
+  exploitdb, wordlists/seclists (Debian family). Each
   package is tried separately. Packages your distro lacks (Ubuntu/Debian don't
   ship several Kali tools) are listed at the end instead of aborting.
 - macOS: Homebrew refuses to run as root, so under `sudo` the installer runs

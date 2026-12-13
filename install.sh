@@ -209,17 +209,17 @@ install_recon_tools() {
     case "${DISTRO_FAMILY}" in
         debian)
             pkgs=(ffuf gobuster nikto whatweb sslscan smbclient smbmap ldap-utils snmp
-                  dnsrecon nfs-common hydra ssh-audit enum4linux-ng exploitdb nuclei
-                  gowitness wordlists seclists)
+                  dnsrecon nfs-common ssh-audit enum4linux-ng exploitdb
+                  wordlists seclists)
             ;;
         macos)
-            pkgs=(ffuf gobuster nikto sslscan hydra nuclei ssh-audit exploitdb)
+            pkgs=(ffuf gobuster nikto sslscan ssh-audit exploitdb)
             ;;
         rhel)
-            pkgs=(nikto sslscan samba-client openldap-clients net-snmp-utils nfs-utils hydra)
+            pkgs=(nikto sslscan samba-client openldap-clients net-snmp-utils nfs-utils)
             ;;
         arch)
-            pkgs=(nikto sslscan smbclient openldap net-snmp nfs-utils hydra)
+            pkgs=(nikto sslscan smbclient openldap net-snmp nfs-utils)
             ;;
         *)
             warn "Unknown distro family; skipping optional recon tools"

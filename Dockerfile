@@ -14,8 +14,6 @@ RUN apt-get update -qq && \
         dnsutils \
         xsltproc \
         curl \
-        wget \
-        net-tools \
         seclists \
         dirb \
         nikto \
@@ -32,9 +30,7 @@ RUN apt-get update -qq && \
         dnsrecon \
         nfs-common \
         ssh-audit \
-        exploitdb \
-        hydra \
-        nuclei && \
+        exploitdb && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 

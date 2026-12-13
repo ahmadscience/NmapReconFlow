@@ -46,6 +46,14 @@ per-phase timings (`# timing:` lines) for diagnosing slow platforms.
 Add a unit test for every new function, and an e2e check for every new flag.
 Unit tests run under `set -u`, so initialise any global a function reads.
 
+## Dependency updates
+
+Use current stable releases for CI tools. Verify the release commit or
+checksum before changing a pin. Use the supported package repositories
+for each operating system. If backward compatibility requires an older
+version, document the affected OS, the reason and when the exception can
+be removed.
+
 ## Coding standards
 
 - camelCase for variables and functions (`newVariable`, `portScan`).

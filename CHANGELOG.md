@@ -41,6 +41,12 @@ This development version includes breaking changes. No release has been publishe
 - **Guided setup for beginners**: run `nmapReconFlow` with no options on a terminal (or `--wizard`) and answer seven plain questions (target, scan type, speed, unattended, HTML report, folder, permission). It refuses to scan unless you confirm permission, re-asks invalid input, and prints the equivalent command before running it.
 - **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: a step-by-step guide for new users (install per OS, first safe scan, reading results, choosing a scan type, copy-paste recipes, troubleshooting, glossary). Linked from the top of the README and from `--help`.
 
+### Dependencies
+- CI uses checkout v7.0.1 and verifies ShellCheck v0.12.0 before installation.
+  Docker builds in CI pull the current rolling base image.
+- Removed unused Docker packages and stopped requesting Hydra, nuclei and
+  gowitness for retired features. Existing installations are left untouched.
+
 ### Tests / CI
 - Six offline tests cover report copies, missing summaries, interrupted
   copies, duplicate filenames, unsafe links and invalid destinations.

@@ -7,7 +7,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Syntax check
         run: |
           bash -n nmapReconFlow.sh
@@ -16,8 +16,17 @@ jobs:
           sh -n nmapAutomator.sh
       - name: Offline report preservation tests
         run: python3 -I tests/test_preserve_reports.py
-      - name: Install shellcheck
-        run: sudo apt-get update -qq && sudo apt-get install -y shellcheck
+      - name: Install verified ShellCheck release
+        env:
+          VERSION: v0.12.0
+          SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+        run: |
+          cd "$RUNNER_TEMP"
+          archive="shellcheck-$VERSION.linux.x86_64.tar.xz"
+          curl -fsSL --retry 3 "https://github.com/koalaman/shellcheck/releases/download/$VERSION/$archive" -o "$archive"
+          echo "$SHA256  $archive" | sha256sum --check -
+          tar -xJf "$archive" "shellcheck-$VERSION/shellcheck"
+          echo "$RUNNER_TEMP/shellcheck-$VERSION" >> "$GITHUB_PATH"
       - name: Shellcheck (errors fail the build)
         run: shellcheck -x -S error nmapReconFlow.sh lib/*.sh install.sh nmapAutomator.sh tests/*.sh
       - name: Shellcheck (warnings fail the build)
@@ -27,7 +36,7 @@ jobs:
   test-ubuntu:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install nmap
         run: sudo apt-get update -qq && sudo apt-get install -y nmap xsltproc
       - name: Unit tests
@@ -39,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:stable-slim
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dependencies
         run: |
           apt-get update -qq
@@ -54,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     container: kalilinux/kali-rolling
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install dependencies
         run: |
           apt-get update -qq
@@ -74,9 +83,9 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image
-        run: docker build -t nmapreconflow:ci .
+        run: docker build --pull -t nmapreconflow:ci .
       - name: Entrypoint runs from the image
         run: |
           docker run --rm nmapreconflow:ci --version | grep -q 'NmapReconFlow v'
@@ -89,7 +98,7 @@ jobs:
   test-macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install bash 5 and nmap
         run: brew install bash nmap
       - name: Unit tests
