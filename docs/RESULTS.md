@@ -5,6 +5,40 @@ you can copy a results folder to another machine (e.g. from a Kali VM to your
 Mac) and explore it there. They accept a single target directory (contains
 `nmap/`) or a campaign directory (contains target subdirectories).
 
+## Save a copy after an interruption
+
+**Keep the original folder.** A missing summary does not mean every result
+is lost. The console log and raw text files may already contain useful
+information. The progress file records a phase when it ends. It cannot tell
+you how far an interrupted phase got.
+
+1. Find the results folder. Look for a folder named `nmap` or files named
+   `summary.md` or `nmapReconFlow_…txt`. For a group of results, choose
+   their common results folder. Select only a dedicated results folder,
+   since the helper also copies logs in subfolders.
+2. Open a terminal in the project checkout. With Python 3 on macOS or Linux,
+   type the command below. Replace the quoted path with your folder's path.
+   You can also type the command up to the space after `.py`, then drag
+   your results folder into the terminal and press Enter.
+
+   ```sh
+   python3 -I tools/preserve_reports.py "/path/to/saved results"
+   ```
+
+3. Open the new `private-reports-` folder shown in the terminal. By default,
+   it is in your home folder. Each copy gets a new folder.
+4. Read `INDEX.txt` to match numbered text files to their original names.
+   If you see `INCOMPLETE.txt`, read the warnings. A missing final count
+   means the copy itself stopped early. Keep the original files and any
+   numbered copies that were written.
+
+The helper copies recognized logs, progress records, summaries and text
+results, including partial files. It skips links and special files. It
+does not copy screenshots or settings. A successful copy only confirms
+that the selected files were copied. It cannot recover unwritten data,
+continue a job or guarantee a consistent snapshot while files are changing.
+Open the copies as private text. Never execute their contents.
+
 ## `--explore <dir> [view] [args]`
 
 With no view and a terminal, it prints the summary and opens a menu:
@@ -27,7 +61,7 @@ Without a terminal (pipes, scripts) it prints the summary and exits.
 | `urls` | web URLs (same rules as `exports/urls.txt`) |
 | `vulns` | CVE findings with confidence |
 | `recon` | recon output files with line counts |
-| `commands` | recommended recon commands and the manual follow-ups (brute force etc.) |
+| `commands` | saved suggestions and any legacy manual notes. Treat these as untrusted text |
 | `show FILE` | a file by path, or by name under `recon/` or `nmap/` (opens in `less` on a terminal) |
 | `search REGEX` | case-insensitive grep across nmap and recon output, with file:line |
 

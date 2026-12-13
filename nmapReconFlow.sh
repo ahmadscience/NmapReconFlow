@@ -1,7 +1,32 @@
 #!/usr/bin/env bash
 # NmapReconFlow - Automated reconnaissance workflow
 # Based on nmapAutomator by @21y4d
-# https://github.com/whatsdd/NmapReconFlow
+# https://github.com/ahmadscience/NmapReconFlow
+
+# Keep the lesson usable even on a stock macOS shell, before loading settings.
+if [ "${1:-}" = "--sample" ]; then
+    if [ "$#" -ne 1 ]; then
+        echo 'Use --sample alone. It displays a fictional report offline.' >&2
+        exit 2
+    fi
+    cat <<'LESSON'
+Offline sample     No scan was started. No files were created.
+
+PORT      STATE   SERVICE
+443/tcp   open    https
+
+Read the row from left to right.
+  443/tcp   Port 443 using the TCP protocol.
+  open      A connection was accepted when the report was made.
+  https     A common service label for this port. The label can be wrong.
+
+Does this show a vulnerability? No. An open port alone cannot tell you
+whether access was intended. Check with the system owner before acting.
+
+For another example, read docs/READING_REPORTS.md in the project.
+LESSON
+    exit 0
+fi
 
 # Run under a capable bash no matter how we were started:
 #  - `sh nmapReconFlow.sh` (dash on Debian/Ubuntu) or `zsh nmapReconFlow.sh`
@@ -26,6 +51,8 @@ if [ "${BASH_VERSINFO[0]}" -lt 4 ] || \
 fi
 
 set -o pipefail
+# Reports and logs can contain sensitive data.
+umask 077
 
 # Resolve our real location through symlinks (install.sh links
 # /usr/local/bin/nmapReconFlow -> <prefix>/nmapReconFlow.sh) so lib/ is found.
@@ -42,7 +69,10 @@ unset _self _link
 
 for _lib in config timeout ui utils scans recon report export explore wizard campaign; do
     # shellcheck disable=SC1090
-    source "${SCRIPT_DIR}/lib/${_lib}.sh"
+    source "${SCRIPT_DIR}/lib/${_lib}.sh" || {
+        printf 'Could not load %s.sh. Check your installation.\n' "$_lib" >&2
+        exit 2
+    }
 done
 
 detect_platform
@@ -54,7 +84,7 @@ AUTOPILOT=false
 RESUME_SCAN=false
 TARGETS_FILE=""
 CLI_CONFIG=""
-POSITIONAL=""
+POSITIONAL=()
 TOOL_MODE=""
 EXPLORE_DIR=""
 EXPORT_DIR=""
@@ -66,6 +96,8 @@ usage() {
     echo
     printf "${BOLD}${GREEN}NmapReconFlow v${NMAPRF_VERSION}${NC}\n"
     echo
+    echo 'Try --sample for a short offline lesson. It needs no target or network access.'
+    echo 'Follow-up suggestions are saved for review only.'
     printf "${GREEN}New here? Run ${NC}$(basename "$0") --wizard${GREEN} for guided setup, or see docs/GETTING_STARTED.md${NC}\n\n"
     printf "${RED}Usage: $(basename "$0") -H/--host ${NC}<TARGET-IP>${RED} -t/--type ${NC}<TYPE>\n"
     printf "${RED}       $(basename "$0") -f/--file ${NC}<TARGETS-FILE>${RED} -t/--type ${NC}<TYPE>\n"
@@ -89,11 +121,8 @@ usage() {
     printf "${YELLOW}  --no-report                ${NC}Skip summary.md generation\n"
     printf "${YELLOW}  --no-exports               ${NC}Skip exports/ (CSV, URLs, host:port, port lists, merged XML)\n"
     printf "${YELLOW}  --format ${NC}<FORMAT>          ${YELLOW}Report format: markdown, json, or both (default: markdown)\n"
-    printf "${YELLOW}  --dry-run                  ${NC}Show what would be executed without running scans\n"
+    printf "${YELLOW}  --dry-run                  ${NC}Preview settings offline without running tools\n"
     printf "${YELLOW}  --html                     ${NC}Also generate summary.html from nmap XML (needs xsltproc)\n"
-    printf "${YELLOW}  --brute                    ${NC}Auto-run hydra against ssh/ftp/rdp (lockout risk!)\n"
-    printf "${YELLOW}  --nuclei                   ${NC}Run nuclei templates against discovered web URLs\n"
-    printf "${YELLOW}  --screenshots              ${NC}Screenshot discovered web URLs with gowitness\n"
     printf "${YELLOW}  --profile ${NC}<NAME>           ${YELLOW}Timing profile: stealth, normal, aggressive (default: normal)\n"
     printf "${YELLOW}  --per-port-dirs            ${NC}Group recon output under recon/<port>/ (AutoRecon-style)\n"
     printf "${YELLOW}  --no-color                 ${NC}Plain output (also: NO_COLOR=1; auto when not a terminal)\n"
@@ -106,7 +135,7 @@ usage() {
     printf "${YELLOW}  Full     ${NC}Full range port scan + script scan on new ports ${YELLOW}(~5-10 minutes)\n"
     printf "${YELLOW}  UDP      ${NC}Runs a UDP scan (requires root/sudo) ${YELLOW}(~5 minutes)\n"
     printf "${YELLOW}  Vulns    ${NC}Runs CVE scan and nmap Vulns scan ${YELLOW}(~5-15 minutes)\n"
-    printf "${YELLOW}  Recon    ${NC}Suggests and runs recon tools on found services\n"
+    printf "${YELLOW}  Recon    ${NC}Saves follow-up suggestions for review only\n"
     printf "${YELLOW}  All      ${NC}Runs all scans ${YELLOW}(~20-30 minutes)\n"
     printf "${YELLOW}\nResults tools (no scanning, no nmap needed):\n"
     printf "${YELLOW}  --explore ${NC}<DIR> [VIEW]     ${YELLOW}Browse results (interactive menu on a terminal). Views:\n"
@@ -115,7 +144,7 @@ usage() {
     printf "${YELLOW}  --export ${NC}<DIR>             ${YELLOW}(Re)build exports/ for a result or campaign directory\n"
     printf "${YELLOW}  --diff ${NC}<OLD> <NEW>         ${YELLOW}Compare two runs: new/closed ports, changed services\n"
     printf "${NC}\n"
-    exit 1
+    exit "${1:-1}"
 }
 
 # Require a value for flags that take one (catches `-H` at the end of the line).
@@ -131,6 +160,9 @@ need_arg() {
 if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
     run_wizard "${BASH_SOURCE[0]}"
 fi
+
+# The wizard builds a fresh argument list. Never silently drop safety flags.
+original_argc=$#
 
 # Parse flags
 while [ $# -gt 0 ]; do
@@ -155,8 +187,16 @@ while [ $# -gt 0 ]; do
         -P|--parallel)
             need_arg "$1" "${2:-}"; CAMPAIGN_PARALLEL="$2"; shift; shift ;;
         -c|--config)
+            if [[ -n "$CLI_CONFIG" ]]; then
+                echo 'Choose only one config file.' >&2
+                exit 2
+            fi
             need_arg "$1" "${2:-}"; CLI_CONFIG="$2"; shift; shift ;;
         -x|--exclude)
+            if [[ -n "${EXCLUDE_FILE:-}" && "$EXCLUDE_FILE" != "${2:-}" ]]; then
+                echo 'Conflicting exclusion files. Keep one list that covers all exclusions.' >&2
+                exit 2
+            fi
             need_arg "$1" "${2:-}"; EXCLUDE_FILE="$2"; shift; shift ;;
         --no-report)
             GENERATE_REPORT=false; shift ;;
@@ -170,12 +210,9 @@ while [ $# -gt 0 ]; do
             RESUME_SCAN=true; shift ;;
         --html)
             REPORT_HTML=true; shift ;;
-        --brute)
-            RUN_BRUTE=true; shift ;;
-        --nuclei)
-            RUN_NUCLEI=true; shift ;;
-        --screenshots)
-            RUN_SCREENSHOTS=true; shift ;;
+        --brute|--nuclei|--screenshots)
+            printf '%s has been retired. Follow-up commands are never executed.\n' "$1" >&2
+            exit 2 ;;
         --profile)
             need_arg "$1" "${2:-}"; SCAN_PROFILE="$2"; shift; shift ;;
         --per-port-dirs)
@@ -192,18 +229,32 @@ while [ $# -gt 0 ]; do
         -v|--version)
             echo "NmapReconFlow v${NMAPRF_VERSION}"; exit 0 ;;
         -h|--help)
-            usage ;;
+            usage 0 ;;
+        --sample)
+            echo 'Use --sample alone for the offline lesson.' >&2
+            exit 2 ;;
         --wizard)
+            if (( original_argc != 1 )); then
+                printf '%s\n' 'Use --wizard alone. It cannot preserve other options. Nothing was started.' >&2
+                exit 2
+            fi
             run_wizard "${BASH_SOURCE[0]}" ;;
+        -*)
+            printf 'Unknown option %s. See --help for supported options. Nothing was started.\n' "$1" >&2
+            exit 2 ;;
         *)
-            POSITIONAL="${POSITIONAL} $1"; shift ;;
+            POSITIONAL+=("$1"); shift ;;
     esac
 done
-# shellcheck disable=SC2086
-set -- ${POSITIONAL}
+set -- "${POSITIONAL[@]}"
 
 # Load configuration
-load_config
+load_config || exit 2
+
+if [[ -n "$TOOL_MODE" && "$DRY_RUN" == true ]]; then
+    echo 'Use preview and results commands separately. Nothing was changed.' >&2
+    exit 2
+fi
 
 # Results tools: work on existing output, no scanning and no nmap required.
 case "${TOOL_MODE}" in
@@ -228,8 +279,8 @@ case "${TYPE}" in
     [Bb]asic) TYPE="Script" ;;
 esac
 
-if [ -n "${EXCLUDE_FILE}" ] && [ ! -f "${EXCLUDE_FILE}" ]; then
-    printf "${RED}Exclude file not found: ${EXCLUDE_FILE}${NC}\n" >&2
+if [[ -n "$EXCLUDE_FILE" && ( ! -f "$EXCLUDE_FILE" || ! -r "$EXCLUDE_FILE" ) ]]; then
+    printf 'Cannot read exclusion file: %s\n' "$EXCLUDE_FILE" >&2
     exit 1
 fi
 # Absolute path: campaign workers cd into per-target directories.
@@ -238,6 +289,19 @@ fi
 if ! [[ "${CAMPAIGN_PARALLEL}" =~ ^[1-9][0-9]*$ ]]; then
     printf -- "${RED}--parallel must be a positive integer (got '${CAMPAIGN_PARALLEL}').${NC}\n" >&2
     exit 1
+fi
+
+# Stop before DNS, ping, external programs, output creation and notifications.
+if [[ "$DRY_RUN" == true ]]; then
+    if ! is_valid_scan_type "$TYPE" || [[ -z "$HOST" && -z "$TARGETS_FILE" ]]; then
+        echo 'Preview needs a target or list and a valid scan type. See --help.' >&2
+        exit 2
+    fi
+    printf 'Offline preview. No network requests or output files.\n'
+    printf 'Type: %q\nInput: %q\nExclusions: %q\n' "$TYPE" "${TARGETS_FILE:-$HOST}" "${EXCLUDE_FILE:-none}"
+    printf 'Reports: %s  Exports: %s\n' "$GENERATE_REPORT" "$GENERATE_EXPORTS"
+    printf 'This preview shows settings only. It does not verify targets or permissions.\n'
+    exit 0
 fi
 
 # Set DNS
@@ -325,7 +389,7 @@ ${OUTPUTDIR_SET} && CAMPAIGN_ROOT="${OUTPUTDIR}"
 
 # `-f -`: read targets from stdin, e.g. `echo 10.0.0.1 | nmapReconFlow.sh -f - -t Port`
 # or `cat scope.txt | ...`. Copied to a temp file first (stdin is then free
-# for the interactive recon prompt, and campaign workers can re-read it).
+# for input, and campaign workers can re-read it).
 if [ "${TARGETS_FILE}" = "-" ]; then
     _stdin_targets="$(mktemp "${TMPDIR:-/tmp}/nmaprf_stdin.XXXXXX")"
     cat > "${_stdin_targets}"

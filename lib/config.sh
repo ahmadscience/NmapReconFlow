@@ -2,7 +2,7 @@
 # NmapReconFlow - Configuration, platform detection, and defaults
 # Based on nmapAutomator by @21y4d
 
-NMAPRF_VERSION="2.1.0"
+NMAPRF_VERSION="3.0.0-dev"
 
 detect_platform() {
     PLATFORM="$(uname -s)"
@@ -275,10 +275,9 @@ set_defaults() {
     # ssh-audit against SSH services (only when installed).
     : "${ENABLE_SSH_AUDIT:=true}"
 
-    # nuclei template scan against discovered web URLs (opt-in: active checks).
+    # Reject attempts to activate retired options in older settings.
     : "${RUN_NUCLEI:=false}"
     : "${NUCLEI_SEVERITY:=low,medium,high,critical}"
-    # Web screenshots with gowitness (opt-in).
     : "${RUN_SCREENSHOTS:=false}"
 
     # Completion notification webhook (Slack/Discord/generic). Empty = disabled.
@@ -286,12 +285,8 @@ set_defaults() {
     # Webhook payload style: slack|discord|generic (JSON {"text": ...})
     : "${NOTIFY_STYLE:=slack}"
 
-    # Actually run intrusive brute-force/spray commands instead of only
-    # writing them to recon/_manual_commands.txt. Off by default (lockout risk).
+    # Old configs can explicitly turn these off. Execution has been retired.
     : "${RUN_BRUTE:=false}"
-    # Wordlists used when RUN_BRUTE=true (resolved via find_wordlist).
-    : "${BRUTE_USERLIST:=metasploit/unix_users.txt}"
-    : "${BRUTE_PASSLIST:=rockyou.txt}"
 }
 
 # Build the nmap output flags for a given basename (without extension).
@@ -357,37 +352,106 @@ apply_scan_profile() {
     esac
 }
 
+# Parse literal settings only. Never evaluate a config as shell code.
+_read_settings() {
+    local line key value number=0
+    local assignment="^[[:space:]]*([A-Z_][A-Z_0-9]*)=(\"[^\"]*\"|'[^']*'|[a-zA-Z0-9_./,:@%+=?#&-]*)([[:space:]]+#.*)?[[:space:]]*$"
+    local pattern
+    local -A settings=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        ((number+=1))
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+        if ! [[ "$line" =~ $assignment ]]; then
+            printf 'Invalid setting on line %d. Expected NAME=value.\n' "$number" >&2
+            return 1
+        fi
+        key="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
+        if [[ "$value" == \"* || "$value" == \'* ]]; then
+            value="${value:1:${#value}-2}"
+        fi
+        case "$key" in
+            AUTOPILOT|PREFER_FFUF|GENERATE_REPORT|DRY_RUN|NMAP_XML|ENABLE_SEARCHSPLOIT|\
+            RECON_PER_PORT_DIRS|REPORT_HTML|NMAP_GNMAP|GENERATE_EXPORTS|ENABLE_WHATWEB|\
+            ENABLE_SERVICE_NSE|ENABLE_SSH_AUDIT|RUN_NUCLEI|RUN_SCREENSHOTS|RUN_BRUTE)
+                pattern='^(true|false)$' ;;
+            TIMEOUT_NMAP_PORT|TIMEOUT_NMAP_FULL|TIMEOUT_NMAP_SCRIPT|TIMEOUT_NMAP_UDP|TIMEOUT_NMAP_VULNS|\
+            TIMEOUT_RECON_DEFAULT|TIMEOUT_CAMPAIGN|NMAP_MAX_RATE|NMAP_TIMING|NMAP_MAX_RETRIES|\
+            GOBUSTER_THREADS|FFUF_RATE|WPSCAN_THROTTLE|REPORT_MAX_TOOL_OUTPUT|FAST_DISCOVERY_RATE)
+                pattern='^(0|[1-9][0-9]*)$' ;;
+            CAMPAIGN_PARALLEL) pattern='^[1-9][0-9]*$' ;;
+            NMAP_MAX_SCAN_DELAY) pattern='^[0-9]+(ms|s|m|h)?$' ;;
+            NMAP_MIN_CVSS) pattern='^[0-9]+([.][0-9]+)?$' ;;
+            REPORT_FORMAT) pattern='^(markdown|json|both)$' ;;
+            WORDLIST_BASE_DIR|WORDLIST_DIRB|WORDLIST_USERS|EXCLUDE_FILE|BRUTE_USERLIST|BRUTE_PASSLIST)
+                pattern='^[a-zA-Z0-9_./,@+ -]*$' ;;
+            NOTIFY_WEBHOOK) pattern='^([a-zA-Z0-9_./,:@%+=?#&-]*)$' ;;
+            DEFAULT_SCAN_TYPE|SCAN_PROFILE|SKIP_RECON_TOOLS|EXTRA_WEB_PORTS|FAST_DISCOVERY|\
+            NUCLEI_SEVERITY|NOTIFY_STYLE) pattern='^[a-zA-Z0-9_.,-]*$' ;;
+            *) printf 'Unknown config option on line %d. See nmapReconFlow.conf.example.\n' "$number" >&2
+               return 1 ;;
+        esac
+        if ! [[ "$value" =~ $pattern ]]; then
+            printf 'Invalid value for %s on line %d. See nmapReconFlow.conf.example.\n' "$key" "$number" >&2
+            return 1
+        fi
+        if [[ -n "${settings[$key]+set}" ]]; then
+            printf 'Repeated setting %s on line %d. Keep just one value.\n' "$key" "$number" >&2
+            return 1
+        fi
+        if [[ "$key" == EXCLUDE_FILE && -n "${EXCLUDE_FILE:-}" && -n "$value" && "$value" != "$EXCLUDE_FILE" ]]; then
+            echo 'Conflicting exclusion files. Keep one list that covers all exclusions.' >&2
+            return 1
+        fi
+        settings[$key]="$value"
+    done
+    for key in "${!settings[@]}"; do
+        # A config must never turn a requested preview into a live run.
+        [[ "$key" == DRY_RUN && "${DRY_RUN:-}" == true ]] && continue
+        [[ "$key" == EXCLUDE_FILE && -n "${EXCLUDE_FILE:-}" ]] && continue
+        [[ "$key" == GENERATE_REPORT && "${GENERATE_REPORT:-}" == false ]] && continue
+        [[ "$key" == GENERATE_EXPORTS && "${GENERATE_EXPORTS:-}" == false ]] && continue
+        printf -v "$key" '%s' "${settings[$key]}" || return 1
+    done
+    return 0
+}
+
 load_config() {
-    local config_file=""
-
-    if [ -n "${CLI_CONFIG:-}" ] && [ -f "${CLI_CONFIG}" ]; then
-        config_file="${CLI_CONFIG}"
-    elif [ -f "./nmapReconFlow.conf" ]; then
-        config_file="./nmapReconFlow.conf"
-    elif [ -f "${HOME}/.config/nmapReconFlow/config" ]; then
-        config_file="${HOME}/.config/nmapReconFlow/config"
-    elif [ -f "${HOME}/.nmapReconFlow.conf" ]; then
-        config_file="${HOME}/.nmapReconFlow.conf"
-    fi
-
-    # Source the config file first (if any) so SCAN_PROFILE and any explicit
-    # tuning overrides are known, then let the profile fill unset knobs, then
-    # fill everything still unset with built-in defaults. An invalid config is
-    # skipped but defaults are still applied.
-    if [ -n "$config_file" ]; then
-        if grep -qvE '^([[:space:]]*#|[[:space:]]*$|[A-Z_][A-Z_0-9]*=)' "$config_file" 2>/dev/null; then
-            printf "${RED:-}Warning: Config file contains invalid lines. Skipping.${NC:-}\n" >&2
-        elif grep -qE '\$\(|`' "$config_file" 2>/dev/null; then
-            printf "${RED:-}Warning: Config file contains command substitutions. Skipping.${NC:-}\n" >&2
-        else
-            # shellcheck disable=SC1090
-            source "$config_file"
-            printf "${GREEN:-}Loaded config: ${config_file}${NC:-}\n"
+    local config_file="${CLI_CONFIG:-}"
+    if [[ -z "$config_file" ]]; then
+        if [[ -e ./nmapReconFlow.conf && -z "${TOOL_MODE:-}" ]]; then
+            printf 'Local config requires explicit consent. Review it and pass -c ./nmapReconFlow.conf or move it aside.\n' >&2
+            return 1
+        elif [[ -n "${HOME:-}" && -f "$HOME/.config/nmapReconFlow/config" ]]; then
+            config_file="$HOME/.config/nmapReconFlow/config"
+        elif [[ -n "${HOME:-}" && -f "$HOME/.nmapReconFlow.conf" ]]; then
+            config_file="$HOME/.nmapReconFlow.conf"
         fi
     fi
-
+    if [[ -n "$config_file" ]]; then
+        if [[ ! -f "$config_file" || ! -r "$config_file" ]]; then
+            printf 'Cannot read config file: %s\n' "$config_file" >&2
+            return 1
+        fi
+        _read_settings < "$config_file" || return 1
+    fi
     apply_scan_profile
     set_defaults
+    local flag
+    for flag in DRY_RUN AUTOPILOT GENERATE_REPORT GENERATE_EXPORTS REPORT_HTML; do
+        if [[ "${!flag}" != true && "${!flag}" != false ]]; then
+            printf 'Invalid %s setting. Use true or false.\n' "$flag" >&2
+            return 1
+        fi
+    done
+    for flag in RUN_BRUTE RUN_NUCLEI RUN_SCREENSHOTS; do
+        if [[ "${!flag}" != false ]]; then
+            printf '%s has been retired. Remove it from your settings. Follow-ups are review only.\n' "$flag" >&2
+            return 1
+        fi
+    done
+    return 0
 }
 
 resolve_hostname() {

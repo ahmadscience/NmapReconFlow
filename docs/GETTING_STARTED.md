@@ -1,7 +1,13 @@
 # Getting Started with NmapReconFlow
 
-New to scanning? This guide takes you from zero to your first results in about
-10 minutes. No prior experience needed.
+**Start in your browser.** [Read a sample Nmap report](READING_REPORTS.md)
+and learn what an open port means. No installation or network access is
+required for the example. Review [how to keep reports private](../SECURITY.md)
+before sharing results.
+
+Already have the project folder? Open a terminal there and type
+`sh nmapReconFlow.sh --sample`. You should see **Offline sample** and a
+single row for port 443. No administrator access or configuration is needed.
 
 ---
 
@@ -12,7 +18,7 @@ You give NmapReconFlow a target (an IP address or a website name). It then:
 1. finds which **ports** are open (the "doors" a computer has open to the network),
 2. works out what **software** is running behind each door, and its version,
 3. looks up **known vulnerabilities (CVEs)** for that software,
-4. runs extra **recon tools** (for example nikto for websites),
+4. can save follow-up suggestions for review,
 5. writes a **report** you can read, and files other tools can use.
 
 It runs [nmap](https://nmap.org) and other well-known tools for you, so you
@@ -34,14 +40,13 @@ Pick your system. Copy each block into a terminal and press Enter.
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/whatsdd/NmapReconFlow.git
+git clone https://github.com/ahmadscience/NmapReconFlow.git
 cd NmapReconFlow
-sudo ./install.sh --with-deps --with-recon
+sudo ./install.sh --with-deps
 ```
 
-`--with-deps` installs nmap and the basics. `--with-recon` adds the optional
-recon tools (nikto, ffuf, ...). On Ubuntu and Debian a few tools aren't
-packaged; the installer tells you which. That's fine, they are just skipped.
+`--with-deps` installs core dependencies. You can skip installation entirely
+for the [sample report lesson](READING_REPORTS.md).
 
 ### macOS
 
@@ -49,7 +54,7 @@ You need [Homebrew](https://brew.sh) first. Then:
 
 ```bash
 brew install git bash nmap
-git clone https://github.com/whatsdd/NmapReconFlow.git
+git clone https://github.com/ahmadscience/NmapReconFlow.git
 cd NmapReconFlow
 sudo ./install.sh --with-deps
 ```
@@ -60,7 +65,7 @@ uses it automatically.)
 ### Docker (any system)
 
 ```bash
-git clone https://github.com/whatsdd/NmapReconFlow.git
+git clone https://github.com/ahmadscience/NmapReconFlow.git
 cd NmapReconFlow
 docker build -t nmapreconflow .
 ```
@@ -80,7 +85,12 @@ everywhere in this guide.
 
 ---
 
-## Step 2: Your first scan (the easy way)
+## Step 2: Your first scan
+
+**Ready to stop?** Press Ctrl+C or answer **no** at the permission question.
+The wizard starts a real network operation after confirmation. To practice
+without contacting a system, use the [sample report](READING_REPORTS.md).
+Follow-up suggestions are text only, even in unattended mode.
 
 Just run it with no options:
 
@@ -119,7 +129,7 @@ Results go in a folder named after your target (e.g. `127.0.0.1/`).
 | `summary.md` | The same report as text; readable in any editor |
 | `exports/urls.txt` | Every website found, one per line |
 | `exports/services.csv` | All open ports and software, opens in Excel/LibreOffice/Numbers |
-| `recon/` | Raw output of each recon tool (e.g. nikto) |
+| `recon/` | Supporting files, such as a list of web URLs |
 
 Or browse the results with the built-in explorer:
 
@@ -150,7 +160,7 @@ It shows a summary and a menu. Type a number and press Enter:
 | `Script` | Ports + software versions | ~5 min | **Good default** |
 | `Full` | All 65,535 ports | ~5-10 min | Things might hide on unusual ports |
 | `Vulns` | Looks up known vulnerabilities | ~5-15 min | You want to know what's exploitable |
-| `Recon` | Standard scan + follow-up tools (nikto, ...) | varies | Websites and services to dig into |
+| `Recon` | Standard scan + suggestions for review | varies | Websites and services to dig into |
 | `All` | Everything, including UDP | ~20-30 min | You want the full picture and can wait |
 | `UDP` | UDP ports (needs `sudo`) | ~5 min | DNS, SNMP and similar services |
 | `Network` | Finds live machines on the network | ~15 s | You don't know what's on the network yet |
@@ -181,16 +191,13 @@ nmapReconFlow -H 10.10.10.5 -t All -a --profile aggressive
 # Save results in a folder you choose
 nmapReconFlow -H 10.10.10.5 -t Script -a -o my-results
 
-# Stopped it with Ctrl+C? Re-run the same command with --resume
-nmapReconFlow -H 10.10.10.5 -t All -a --resume
-
 # Never touch certain machines (one IP or range per line in skip.txt)
 nmapReconFlow -H 192.168.1.0/24 -t Port -a -x skip.txt
 
 # Compare two scans: what's new, what closed?
 nmapReconFlow --diff old-results new-results
 
-# See what would run, without scanning
+# Preview settings offline, without scanning
 nmapReconFlow -H 10.10.10.5 -t All --dry-run
 ```
 
@@ -200,17 +207,23 @@ nmapReconFlow -H 10.10.10.5 -t All --dry-run
 
 ## Troubleshooting
 
+If the program stopped unexpectedly, [save a private copy of existing results](RESULTS.md#save-a-copy-after-an-interruption) before reusing the folder.
+
 | You see | Do this |
 |---------|---------|
 | `command not found: nmapReconFlow` | Run `sudo ./install.sh` from the project folder, or use `./nmapReconFlow.sh` |
 | `requires bash 4.3+` (macOS) | `brew install bash` |
 | `Nmap is not installed` | Kali/Debian/Ubuntu: `sudo apt install nmap`. macOS: `brew install nmap` |
-| `Missing tools (will be skipped): ...` | Optional. Install them with the command it prints, or ignore it |
+| `No follow-up tools ran` | Expected. Suggestions are saved as text. Never paste untrusted text into a terminal. |
+| `Local config requires explicit consent` | Move the local settings file aside if you do not recognize it. Review the [configuration guide](../README.md#configuration). |
+| `has been retired` | See the [upgrade notes](../CHANGELOG.md) for the settings to remove. |
 | UDP phase says `skipped (needs root)` | Run with `sudo`, or run `sudo -v` first |
 | `Invalid IP or URL!` | Check for typos: an IP looks like `10.10.10.5`, a name like `example.com` |
 | `Host is likely running ...` looks wrong | It's a guess from network behaviour; the script scan's result is more reliable |
 | No open ports found | The target may be off, or blocking scans: try `-t Full`, check the IP, check your VPN |
-| The scan seems stuck | Each step has a time limit and moves on by itself. Ctrl+C stops it, and `--resume` continues later |
+| The program stopped unexpectedly | Keep the folder. [Copy the saved files](RESULTS.md#save-a-copy-after-an-interruption). A phase that had not finished may have only partial results. |
+| Some list entries are missing | A comma-separated line can be rejected as a single invalid entry. The current format is one entry per line. |
+| I cannot find pause or speed controls | Live controls are [planned](../ROADMAP.md). Stopping a run interrupts it. |
 | The Script/Standard scan takes ~2 minutes on one port | Normal: nmap couldn't recognise the software there, so it tries all ~30 of its identification probes and waits a few seconds for each. Recognised services take seconds |
 
 More detail: [PLATFORMS.md](PLATFORMS.md) (setup and troubleshooting per

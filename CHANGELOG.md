@@ -1,19 +1,54 @@
 # Changelog
 
-## Unreleased
+## 3.0.0-dev
+
+See the [roadmap](ROADMAP.md) for pending work. This version still uses
+one host per line. Phase completion records do not provide automatic
+crash recovery or live pause and resume.
+
+### Upgrading from 2.x
+
+This development version includes breaking changes. No release has been published.
+
+- The legacy `nmapAutomator.sh` launcher exits with status 2. Review saved
+  shortcuts and scheduled jobs. They will no longer start automatically.
+- Generated follow-ups are saved in `nmap/Recon_<host>.nmap` for review.
+  No follow-up commands run, even in unattended mode. Earlier scan phases
+  still use the network. Treat suggestions as untrusted text.
+- Remove `--brute`, `--nuclei` and `--screenshots` from saved arguments.
+  Remove `RUN_BRUTE`, `RUN_NUCLEI` and `RUN_SCREENSHOTS` from settings.
+  Enabling a retired option stops startup.
+- `--dry-run` shows settings offline. It does not expand targets, verify
+  authorization, generate commands or create reports.
+- [Platform notes](docs/PLATFORMS.md) cover macOS, Debian, Kali and Ubuntu.
+
+### Safety and compatibility
+- Use `--wizard` alone. Mixed options now stop before prompting so the wizard cannot discard safety flags.
+- Local configs now require explicit selection with `-c ./nmapReconFlow.conf`.
+  Settings use literal values. Invalid settings and missing explicit files stop
+  startup. A config cannot disable an active dry run or replace a supplied exclusion file.
+- Unknown options, repeated settings and conflicting exclusion files now
+  stop startup with an explanation. Use one exclusion list and remove
+  duplicate settings before trying again.
+- New files use a restrictive permission mask. Git and Docker exclude common private output.
+- Fixed the installer executable bit and the exit status of `--help`.
+
 
 ### Added
+- [Offline text preservation](docs/RESULTS.md#save-a-copy-after-an-interruption) copies existing reports into a private folder with a plain-text index.
+- `sh nmapReconFlow.sh --sample` displays a short offline lesson before loading any settings.
+- `install.sh --no-link` leaves system commands untouched. Existing unrelated links and files are preserved.
 - **Guided setup for beginners**: run `nmapReconFlow` with no options on a terminal (or `--wizard`) and answer seven plain questions (target, scan type, speed, unattended, HTML report, folder, permission). It refuses to scan unless you confirm permission, re-asks invalid input, and prints the equivalent command before running it.
 - **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: a step-by-step guide for new users (install per OS, first safe scan, reading results, choosing a scan type, copy-paste recipes, troubleshooting, glossary). Linked from the top of the README and from `--help`.
 
 ### Tests / CI
-- e2e now covers a real UDP scan (in the root Debian/Kali CI containers), a real recon tool (nikto, installed in the Kali job) against the local web server, and the `--explore` no-view summary fallback on a non-terminal.
+- Six offline tests cover report copies, missing summaries, interrupted
+  copies, duplicate filenames, unsafe links and invalid destinations.
+- The build checks shell syntax and fails on unsuppressed ShellCheck warnings.
+- Follow-up execution tests now check that suggestions remain inert.
 - The interactive `--explore` menu is unit-tested by driving `_explore_menu` with piped choices (numbered and word aliases, unknown choice, EOF).
 - New `docker-build` CI job: builds the `Dockerfile` and smoke-tests the entrypoint (`--version`, `--help`) and that nmap/nikto/ffuf are present in the image.
-- e2e checks that the signal and UDP tests leave unrelated processes alive (a web server the tool doesn't own must still answer), and the real-nikto check runs against its own fresh server.
-- Process-group tests: the pgid check waits for perl's `setpgrp` to take effect (slower on macOS), and a new check confirms a group kill also stops the spawned command's children.
-- Investigated why the script/version scan takes ~2 min on the macOS CI runner vs ~8 s on Linux: nmap there receives the Python test server's replies but can't fingerprint them, so version detection tries all ~30 probes with 5 s timeouts. DNS, NSE scripts and nmap's event engine were ruled out; a real web server (scanme.nmap.org) is identified in ~7 s on macOS, as on Linux. Not a tool bug, so no code change; documented in the troubleshooting tables.
-- macOS now runs the full e2e suite in CI for the first time (44/44). The interactive-run time limit is relative to the plain run on the same machine, and the log prints per-phase timings.
+- GitHub Actions supports manual reruns.
 
 ## 2.1.0
 

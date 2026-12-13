@@ -1,8 +1,7 @@
-.git
-nmapAutomator.sh
-*.md
-!README.md
-.dockerignore
-Dockerfile
-install.sh
-.gitignore
+# Only send application files to the builder.
+**
+!nmapReconFlow.sh
+!nmapReconFlow.conf.example
+!lib/
+lib/**
+!lib/*.sh

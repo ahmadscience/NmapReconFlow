@@ -1,0 +1,32 @@
+name: Report a bug or confusing instructions
+description: Tell us what went wrong or where you got stuck.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This form is public.** [Report security problems privately](https://github.com/ahmadscience/NmapReconFlow/security/advisories/new).
+        Please leave out real addresses, reports, screenshots, command histories and secrets.
+  - type: input
+    id: platform
+    attributes:
+      label: Which system and version are you using?
+      description: Include your operating system, Bash version and project version if known.
+      placeholder: macOS, Bash 5, version unknown
+  - type: textarea
+    id: problem
+    attributes:
+      label: Where did you get stuck?
+      description: Describe the steps in plain language. Use fictional names like example.invalid.
+    validations:
+      required: true
+  - type: textarea
+    id: expectation
+    attributes:
+      label: What did you expect to happen?
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed identifying information and secrets. This is an ordinary bug or documentation problem.
+          required: true

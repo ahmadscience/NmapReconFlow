@@ -12,7 +12,7 @@
 CI (`.github/workflows/ci.yml`) runs the unit tests and `tests/e2e.sh` (real
 nmap scans of a local web server, a campaign, explore/export/diff, signal
 handling) on Ubuntu, Debian, Kali and macOS for every push. Debian and Kali run
-as root, so they also cover UDP scans; Kali also runs a real nikto scan. A
+as root, so they also cover UDP scans. A
 `docker-build` job builds the Docker image and checks that it starts and
 contains nmap, nikto and ffuf.
 
@@ -26,16 +26,19 @@ contains nmap, nikto and ffuf.
 - **perl.** Used to put each tool in its own process group so timeouts and
   Ctrl+C kill the whole tree. It ships with macOS and is always present on
   Debian/Ubuntu/Kali (`perl-base` is essential). Without perl, `setsid` is used.
-- Optional: `xsltproc` (`--html`), `ping`, `host`/`dig`, and the recon tools.
-  When recommended tools are missing, the run lists them with an install
-  command for your platform (`apt`, `brew`, `dnf`, `pacman`).
+- Optional dependencies include `xsltproc` for HTML reports and DNS utilities.
+  Generated recommendations are saved as text. You can read them without
+  installing the suggested tools.
 
 ## `install.sh`
 
 ```
-sudo ./install.sh [--with-deps] [--with-recon] [--prefix DIR]
+sudo ./install.sh [--with-deps] [--with-recon] [--prefix DIR] [--no-link]
 ```
 
+- Use `--no-link` with an absolute `--prefix` to keep the project files in
+  one folder without changing the system command. The installer preserves
+  existing unrelated files and symlinks.
 - Copies the tool to `/usr/local/share/nmapReconFlow` (or `--prefix`) and links
   `/usr/local/bin/nmapReconFlow`.
 - `--with-deps`: bash, nmap, curl, DNS tools, ping, xsltproc, perl.

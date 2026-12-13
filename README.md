@@ -1,18 +1,37 @@
 # NmapReconFlow
 
-Automated reconnaissance workflow. Fire and forget.
+NmapReconFlow is an open-source Bash project that automates Nmap workflows
+and organizes results into Markdown, JSON and HTML reports. It is based on
+[nmapAutomator](https://github.com/21y4d/nmapAutomator) by @21y4d.
 
-*Based on [nmapAutomator](https://github.com/21y4d/nmapAutomator) by @21y4d*
+**New to Nmap?** [Read a sample report in two minutes](docs/READING_REPORTS.md).
+You can follow along in your browser without installing anything or sending
+network traffic. Only test systems you own or have explicit permission to assess.
 
-> **New to this?** Start with the **[Getting Started guide](docs/GETTING_STARTED.md)**:
-> install, run your first scan with the guided setup (just run `nmapReconFlow`
-> with no options), and read the results. No prior experience needed.
+Already have a checkout? Try `sh nmapReconFlow.sh --sample` for a short
+offline lesson. It works with the shell included in macOS, without Nmap.
 
-## What's New
+**Interrupted run?** [Preserve saved text files](docs/RESULTS.md#save-a-copy-after-an-interruption) before reusing the folder.
+
+[Getting started](docs/GETTING_STARTED.md) · [Reading saved results](docs/RESULTS.md) ·
+[Protecting private data](SECURITY.md) · [Planned features](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+
+**What works today?** Host lists use one entry per line. Saved phase status
+can help after an interruption. Mixed separators, discovery-first ordering,
+crash recovery within a phase and live controls are [planned](ROADMAP.md#planned-features).
+
+> **Upgrading from 2.x?** [Read the migration notes](CHANGELOG.md).
+> Generated follow-ups are saved for review only. The earlier scan phases
+> still contact the selected systems. Use the sample report for offline learning.
+
+[Report a bug](https://github.com/ahmadscience/NmapReconFlow/issues/new/choose) ·
+[Report a security issue privately](https://github.com/ahmadscience/NmapReconFlow/security/advisories/new)
+
+<details>
+<summary>Changes since nmapAutomator</summary>
 
 NmapReconFlow is a major overhaul of nmapAutomator with these improvements:
 
-- **Timeout protection** — every scan and recon tool has a configurable wall-clock timeout. No more hanging nikto/gobuster sessions. Stuck scans are killed and the pipeline moves on.
 - **Autopilot mode** (`-a`) — run the entire pipeline unattended, zero prompts.
 - **Multi-target campaigns** (`-f targets.txt`) — give it a file of IPs and forget. Sequential by default, parallel with `-P N`.
 - **Progress dashboard** — real-time status of each scan phase with elapsed time.
@@ -25,11 +44,9 @@ NmapReconFlow is a major overhaul of nmapAutomator with these improvements:
 - **JSON output** — `--format json` (or `both`) writes `summary.json` for tooling.
 - **Nmap XML** — `-oX` written alongside `-oN`, enabling `searchsploit --nmap` and HTML reports.
 - **searchsploit** — offline Exploit-DB lookup against the scan's XML.
-- **Manual-commands file** — intrusive follow-ups (brute force, spraying) are written to `recon/_manual_commands.txt` instead of auto-running.
-- **Dry-run & resume** — `--dry-run` previews commands; `--resume` skips already-completed phases.
+- **Dry-run & resume** — `--dry-run` shows settings offline; `--resume` skips already-completed phases.
 - **HTML report** — `--html` renders `summary.html` from the nmap XML (via `xsltproc`).
 - **Notifications** — set `NOTIFY_WEBHOOK` to ping Slack/Discord/a generic webhook when a scan or campaign finishes.
-- **Opt-in brute force** — `--brute` auto-runs hydra against ssh/ftp/rdp (off by default; lockout risk).
 - **Scan profiles** — `--profile stealth|normal|aggressive` presets nmap timing, rate, retries, and scan-delay in one flag.
 - **Per-port output dirs** — `--per-port-dirs` groups recon output under `recon/<port>/` (AutoRecon-style) instead of a flat folder.
 - **Guided setup** — run with no options (or `--wizard`) to answer a few plain questions instead of learning flags; it shows the equivalent command so you learn as you go.
@@ -39,7 +56,8 @@ NmapReconFlow is a major overhaul of nmapAutomator with these improvements:
 - **Diff runs** — `--diff <old> <new>` shows new/closed ports, changed versions and CVE changes (exit 1 when something changed: cron-friendly).
 - **Scope control** — `-x/--exclude <file>` never scans listed IPs/CIDRs/hosts (single, campaign and CIDR modes).
 - **Pipe targets in** — `echo 10.0.0.1 | nmapReconFlow.sh -f - -t Port`.
-- **More service recon** — whatweb, safe NSE per service (NFS, MySQL, MSSQL, RDP, Redis, MongoDB, VNC, SMTP, IMAP, POP3, rsync, ...), showmount, ssh-audit, enum4linux-ng; opt-in `--nuclei` and `--screenshots` (gowitness).
+
+</details>
 
 ## Features
 
@@ -47,19 +65,19 @@ NmapReconFlow is a major overhaul of nmapAutomator with these improvements:
 | Type | Description | Time |
 |------|-------------|------|
 | Network | Discover live hosts on the network | ~15 seconds |
-| Port | Find all open ports | ~15 seconds |
+| Port | Check a selection of TCP ports | ~15 seconds |
 | Script | Version detection + NSE scripts on found ports | ~5 minutes |
 | Full | All 65535 ports + script scan on new ports | ~5-10 minutes |
 | UDP | UDP port scan (requires sudo) | ~5 minutes |
 | Vulns | CVE detection + vulnerability scripts | ~5-15 minutes |
-| Recon | Auto-recommend and run service-specific recon tools | varies |
+| Recon | Save follow-up suggestions for review | varies |
 | All | Run everything | ~20-30 minutes |
 
 ### Autopilot Mode
 ```bash
 ./nmapReconFlow.sh -H 10.10.10.10 -t All -a
 ```
-Runs all scans unattended. Stuck tools are killed after their timeout (default 10 minutes for recon tools). The pipeline continues automatically.
+Skips interactive prompts. Generated suggestions remain review only.
 
 ### Multi-Target Campaigns
 ```bash
@@ -77,15 +95,19 @@ After scanning, `summary.md` is generated with:
 - **Open ports table** with service versions and discovery source
 - **Port discovery timeline**: which scan found which ports
 - **Vulnerability findings** with confidence levels (confirmed/probable/potential)
-- **Recon tool output** (truncated, with timeout status)
 - **Scan phase summary** with durations
 
 ### Configuration
-Copy `nmapReconFlow.conf.example` to `./nmapReconFlow.conf` or `~/.nmapReconFlow.conf`:
-```bash
-cp nmapReconFlow.conf.example nmapReconFlow.conf
-```
-Configurable: timeouts, nmap rate limits, wordlist paths, tool skip lists, parallelism, report options.
+Settings are optional. For personal defaults, use
+`~/.config/nmapReconFlow/config` or `~/.nmapReconFlow.conf` in that order.
+To use a reviewed project file, explicitly pass `-c ./nmapReconFlow.conf`.
+Local files are no longer loaded automatically. A local config blocks a new
+run until you select a file or move it aside. Offline views ignore it.
+
+Use literal `NAME=value` lines from the [example](nmapReconFlow.conf.example).
+Quote paths containing spaces. Shell expressions and variable expansion are
+unsupported. Check the reported line number if a setting is rejected.
+Keep configs private, especially if they contain webhook URLs.
 
 ## Requirements
 
@@ -95,17 +117,7 @@ Configurable: timeouts, nmap rate limits, wordlist paths, tool skip lists, paral
 - **perl** (process-group handling; preinstalled on macOS, Debian, Ubuntu, Kali)
 - **Recommended**: [ffuf](https://github.com/ffuf/ffuf) or [gobuster](https://github.com/OJ/gobuster), `xsltproc` for `--html`
 
-Other recon tools (installed automatically on Kali, install as needed on other distros):
-
-| Tool | Tool | Tool | Tool | Tool |
-|:----:|:----:|:----:|:----:|:----:|
-| [nmap-vulners](https://github.com/vulnersCom/nmap-vulners) | [sslscan](https://github.com/rbsec/sslscan) | [nikto](https://github.com/sullo/nikto) | [joomscan](https://github.com/rezasp/joomscan) | [wpscan](https://github.com/wpscanteam/wpscan) |
-| [droopescan](https://github.com/droope/droopescan) | [smbmap](https://github.com/ShawnDEvans/smbmap) | [enum4linux](https://github.com/portcullislabs/enum4linux) | [dnsrecon](https://github.com/darkoperator/dnsrecon) | [odat](https://github.com/quentinhardy/odat) |
-| [smtp-user-enum](https://github.com/pentestmonkey/smtp-user-enum) | snmp-check | snmpwalk | ldapsearch | [whatweb](https://github.com/urbanadventurer/WhatWeb) |
-| [ssh-audit](https://github.com/jtesta/ssh-audit) | [enum4linux-ng](https://github.com/cddmp/enum4linux-ng) | showmount | [nuclei](https://github.com/projectdiscovery/nuclei) | [gowitness](https://github.com/sensepost/gowitness) |
-
-Missing tools are detected and skipped, with an install command for your
-platform (`apt`, `brew`, `dnf` or `pacman`).
+Follow-up tools are unnecessary for reading saved reports or suggestions.
 
 ### Platform support
 
@@ -124,22 +136,18 @@ UDP instead (run `sudo -v` first to include it). Details and troubleshooting:
 ## Installation
 
 ```bash
-git clone https://github.com/whatsdd/NmapReconFlow.git
+git clone https://github.com/ahmadscience/NmapReconFlow.git
 cd NmapReconFlow
-chmod +x nmapReconFlow.sh
-sudo ln -s "$(pwd)/nmapReconFlow.sh" /usr/local/bin/nmapReconFlow
 ```
 
 ### macOS
 ```bash
-brew install nmap
-# Install recon tools as needed
+brew install bash nmap
 ```
 
 ### Kali / Debian / Ubuntu
 ```bash
 sudo ./install.sh --with-deps               # nmap, bash, ping, dig, xsltproc
-sudo ./install.sh --with-deps --with-recon  # + ffuf, gobuster, nikto, whatweb, ...
 ```
 
 ### Docker
@@ -170,15 +178,12 @@ Optional:
   -c, --config <FILE>       Config file path
   -P, --parallel <N>        Campaign parallelism (default: 1)
   -x, --exclude <FILE>      Never scan IPs/CIDRs/hosts listed in FILE
-  --resume                  Resume a previously interrupted scan
+  --resume                  Skip phases recorded as complete
   --no-report               Skip summary.md generation
   --no-exports              Skip exports/
   --format <FORMAT>         Report format: markdown, json, or both
-  --dry-run                 Show what would run without executing
+  --dry-run                 Preview settings offline without running tools
   --html                    Also generate summary.html from nmap XML
-  --brute                   Auto-run hydra against ssh/ftp/rdp (lockout risk!)
-  --nuclei                  Run nuclei templates against discovered web URLs
-  --screenshots             Screenshot discovered web URLs with gowitness
   --profile <NAME>          Timing profile: stealth, normal, aggressive (default: normal)
   --per-port-dirs           Group recon output under recon/<port>/ (AutoRecon-style)
   --no-color                Plain output (also NO_COLOR=1; automatic when piped)
@@ -225,8 +230,6 @@ as a campaign, and IPv6 addresses (scanned with `nmap -6`).
 # Targets from a pipe, with a scope exclusion list
 cat scope.txt | ./nmapReconFlow.sh -f - -t All -a -x out-of-scope.txt
 
-# Web-heavy target: nuclei + screenshots
-./nmapReconFlow.sh -H 10.10.10.10 -t All -a --nuclei --screenshots
 ```
 
 ### Exploring Results
@@ -268,7 +271,8 @@ your config overrides the profile.
 | aggressive | `-T5` | 5000/s | 1 | 5 |
 
 ### Legacy Compatibility
-The old `nmapAutomator.sh` flags still work. `Quick` maps to `Port`, `Basic` maps to `Script`.
+The old launcher exits without starting anything. Review the
+[migration notes](CHANGELOG.md) before changing a saved script.
 
 ## Output Structure
 ```
@@ -284,15 +288,7 @@ target_ip/
     Port_target.xml             # Nmap XML (when NMAP_XML=true)
     Port_target.gnmap           # Grepable (when NMAP_GNMAP=true)
   recon/
-    nikto_target_80.txt
-    ffuf_target_80.txt
-    searchsploit_target.txt
-    _manual_commands.txt        # Intrusive follow-ups to run by hand
-    ...
-    # With --per-port-dirs, port-specific output is grouped instead:
-    #   recon/80/nikto_target.txt
-    #   recon/80/ffuf_target.txt
-    #   recon/443/sslscan_target.txt
+    _web_urls_target.txt        # When web URLs are present
   exports/                      # CSV, JSONL, URLs, host:port, merged XML (see above)
   summary.md                    # Human + AI readable report
   summary.json                  # Machine-readable (when --format json/both)
@@ -309,6 +305,7 @@ target_ip/
 | [docs/RESULTS.md](docs/RESULTS.md) | `--explore` views, `--diff` output and exit codes (monitoring), `--export` |
 | [nmapReconFlow.conf.example](nmapReconFlow.conf.example) | every config option with defaults |
 | [CHANGELOG.md](CHANGELOG.md) | what changed in each version |
+| [ROADMAP.md](ROADMAP.md) | current limits and planned features |
 | [errors.md](errors.md) / [learnings.md](learnings.md) | bugs found and fixed, and the lessons behind them |
 
 ## Contributing

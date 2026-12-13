@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/ahmadscience/NmapReconFlow/security/advisories/new
+    about: Sign in to GitHub to send a confidential report to the maintainers.

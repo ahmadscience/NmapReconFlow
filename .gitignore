@@ -1,0 +1,26 @@
+.DS_Store
+.env
+.env.local
+*.conf
+targets.txt
+scope.txt
+out-of-scope.txt
+
+# Generated reports and private inputs. Keep custom output outside the checkout.
+/campaign_*/
+/results/
+/output/
+nmap/
+recon/
+exports/
+summary.md
+summary.html
+summary.json
+campaign_summary.md
+nmapReconFlow_*.txt
+*.log
+*.nmap
+*.gnmap
+!tests/fixtures/*.nmap
+private-reports-*/
+__pycache__/

@@ -161,8 +161,9 @@ progressBar() {
     [ "$cols" -gt 120 ] && width=100
     local filled=$((width == 100 ? $2 : ($2 / 2)))
     local empty=$((width - filled))
-    local fill="$(printf "%-${filled}s" "#" | tr ' ' '#')"
-    local space="$(printf "%-${empty}s" " ")"
+    local fill space
+    fill="$(printf "%-${filled}s" "#" | tr ' ' '#')"
+    space="$(printf "%-${empty}s" " ")"
     {
         printf "In progress: $1 Scan ($3 elapsed - $4 remaining)   \n"
         printf "[${fill}>${space}] $2%% done   \n"

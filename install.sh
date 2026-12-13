@@ -39,6 +39,7 @@ Usage: install.sh [OPTIONS]
 
 Options:
   --prefix <DIR>    Install directory (default: /usr/local/share/nmapReconFlow)
+  --no-link         Keep all files under the install directory
   --with-deps       Install core dependencies (nmap, bash 4.3+, curl, DNS tools,
                     ping, xsltproc)
   --with-recon      Also install optional recon tools (ffuf, gobuster, nikto,
@@ -148,6 +149,7 @@ check_privileges() {
             ;;
     esac
 
+    [ -n "$SYMLINK_PATH" ] || return 0
     # Also check the symlink location
     local symlinkDir
     symlinkDir="$(dirname "${SYMLINK_PATH}")"
@@ -274,12 +276,15 @@ install_files() {
 
     info "Project files copied to ${installDir}"
 
-    # Create symlink (idempotent — remove old one if it exists)
+    [ -n "$SYMLINK_PATH" ] || return 0
+    # Never remove an unrelated file to create a link.
     local symlinkDir
     symlinkDir="$(dirname "${SYMLINK_PATH}")"
     if [ -d "${symlinkDir}" ] && { [ -w "${symlinkDir}" ] || [ "$(id -u)" -eq 0 ]; }; then
-        if [ -L "${SYMLINK_PATH}" ] || [ -e "${SYMLINK_PATH}" ]; then
-            rm -f "${SYMLINK_PATH}"
+        if [ -L "$SYMLINK_PATH" ] && [ "$(readlink "$SYMLINK_PATH")" = "$installDir/nmapReconFlow.sh" ]; then
+            return 0
+        elif [ -e "$SYMLINK_PATH" ] || [ -L "$SYMLINK_PATH" ]; then
+            die "Keeping existing $SYMLINK_PATH. Use --no-link or review the existing file."
         fi
         ln -s "${installDir}/nmapReconFlow.sh" "${SYMLINK_PATH}"
         info "Symlink created: ${SYMLINK_PATH} -> ${installDir}/nmapReconFlow.sh"
@@ -306,6 +311,9 @@ main() {
                 installDir="$2"
                 shift 2
                 ;;
+            --no-link)
+                SYMLINK_PATH=""
+                shift ;;
             --with-deps)
                 withDeps=true
                 shift
@@ -329,6 +337,7 @@ main() {
 
     detect_platform
     check_bash_version "${withDeps}"
+    [[ "$installDir" == /* ]] || die "Use an absolute install directory, starting with /."
     check_privileges "${installDir}"
 
     if [ "${withDeps}" = true ]; then
@@ -344,8 +353,7 @@ main() {
     printf "${BOLD}${GREEN}Installation complete!${NC}\n"
     echo "────────────────────────────────────"
     echo ""
-    info "Usage:  nmapReconFlow -H <target> -t <scan-type>"
-    info "Help:   nmapReconFlow --help"
+    printf "Help: %q --help\n" "$installDir/nmapReconFlow.sh"
     echo ""
     if [ "${withDeps}" = false ]; then
         warn "Dependencies were not installed. Run with --with-deps to install them,"

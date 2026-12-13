@@ -80,7 +80,8 @@ _summary_count() {
 run_campaign() {
     local targets_file="$1"
     local parallelism="${CAMPAIGN_PARALLEL:-1}"
-    local campaign_dir="${CAMPAIGN_ROOT:-.}/campaign_$(date +%Y%m%d_%H%M%S)"
+    local campaign_dir
+    campaign_dir="${CAMPAIGN_ROOT:-.}/campaign_$(date +%Y%m%d_%H%M%S)"
     campaign_dir="${campaign_dir#./}"
 
     if [ ! -f "$targets_file" ]; then

@@ -13,12 +13,13 @@ lib/timeout.sh          run_with_timeout(), _spawn_group(), signal handling
 lib/ui.sh               Colors, dashboard, nmap progress bar, logging, notifications
 lib/utils.sh            Target validation (IPv4/IPv6/hostname/CIDR), exclusions, ports
 lib/scans.sh            nmap scan phases
-lib/recon.sh            Recon recommendations + execution
+lib/recon.sh            Review-only recommendations
 lib/report.sh           collect_scan_data(), summary.md / summary.json / summary.html
 lib/export.sh           exports/ (CSV, JSONL, URLs, host:port, merged XML/gnmap)
 lib/explore.sh          --explore views and --diff
 lib/wizard.sh           --wizard guided setup (also runs with no args on a terminal)
 lib/campaign.sh         Multi-target campaigns
+tools/preserve_reports.py  Offline text preservation helper
 tests/run_tests.sh      Unit tests (TAP), sources tests/test_*.sh
 tests/e2e.sh            End-to-end: real nmap scans of a local web server
 docs/                   User documentation
@@ -28,6 +29,7 @@ docs/                   User documentation
 
 ```bash
 bash tests/run_tests.sh        # unit tests, no nmap needed
+python3 -I tests/test_preserve_reports.py  # isolated report copies
 bash tests/e2e.sh              # needs nmap + python3; scans 127.0.0.1:8000
 shellcheck -x -S error nmapReconFlow.sh lib/*.sh install.sh tests/e2e.sh
 ```
@@ -37,8 +39,7 @@ On macOS run them with Homebrew bash: `"$(brew --prefix)/bin/bash" tests/run_tes
 CI (`.github/workflows/ci.yml`) runs lint, then unit + e2e tests on Ubuntu,
 Debian (container), Kali (container) and macOS, plus a `docker-build` job that
 builds the image and smoke-tests it. Some e2e sections only run where they can:
-the UDP scan needs root (Debian/Kali containers), and the real-nikto check needs
-nikto (installed in the Kali job); elsewhere they print a skip note. The Kali job
+the UDP scan needs root (Debian/Kali containers). The Kali job
 also checks that every package in the `Dockerfile` exists. The e2e log prints
 per-phase timings (`# timing:` lines) for diagnosing slow platforms.
 
@@ -73,19 +74,20 @@ Unit tests run under `set -u`, so initialise any global a function reads.
 | `$USER` for root checks | `id -u` | `$USER` is unset in containers |
 | `wait -n -p`, `${var@Q}` | per-PID `wait`, explicit quoting | bash 4.3 compatibility |
 
-## Adding a recon tool
+## Keeping reports safe
 
-1. Emit the command from `reconRecommend()` in `lib/recon.sh`, writing to a path
-   from `recon_outfile <tool> "${HOST}" [port]` (or `recon/<tool>_${HOST}.txt`).
-   The **last** `recon/...` path on the line is treated as its output file.
-2. Gate it with `! is_tool_skipped "<tool>"`; anchor port checks (`^PORT/tcp`) or
-   use `ports_for_service "${file}" '<service regex>'`.
-3. Map its package in `tool_package()` (`lib/config.sh`) if the package name differs.
-4. Intrusive actions (brute force, spraying) go to `recon/_manual_commands.txt`
-   via `suggest_manual_followups()`, or behind an opt-in flag.
-5. Document it in the README and `nmapReconFlow.conf.example`; add a test.
+Recommendations are untrusted text. Never execute report lines, including
+during generation, preview or unattended use. Test changes with inert fixtures
+and stubs in a temporary folder. See `tests/test_safety.sh`.
 
 ## Commits and PRs
 
-Keep changes focused, describe what you verified, and update `CHANGELOG.md`.
+Keep changes focused and describe what you verified. Record planned work
+in [ROADMAP.md](ROADMAP.md). When a feature ships, update its status and
+document behavior changes and migration steps in [CHANGELOG.md](CHANGELOG.md).
 Do not add a "Generated with Claude Code" line to PR descriptions or commits.
+
+## Project review
+
+See the [quality audit and prioritized backlog](docs/AUDIT.md) and
+[privacy and reporting guidance](SECURITY.md) before submitting examples.

@@ -9,7 +9,7 @@ WIZARD_TYPES=(
     "2|Script|Standard: open ports + what software runs on them (~5 minutes)"
     "3|Full|Thorough: all 65535 ports + details (~5-10 minutes)"
     "4|Vulns|Vulnerabilities: look up known CVEs for the services (~5-15 minutes)"
-    "5|Recon|Recon: standard scan + follow-up tools like nikto (varies)"
+    "5|Recon|Recon: standard scan + suggestions for review only"
     "6|All|Everything above + UDP (~20-30 minutes)"
     "7|UDP|UDP ports only (needs root/sudo, ~5 minutes)"
     "8|Network|Find live hosts on the target's /24 network (~15 seconds)"
@@ -124,7 +124,7 @@ run_wizard() {
     echo
 
     # 4. Unattended
-    _wizard_yesno "4) Run everything without asking more questions?" "y" autopilot || exit 1
+    _wizard_yesno "4) Continue without more prompts after confirmation?" "y" autopilot || exit 1
     echo
 
     # 5. HTML report

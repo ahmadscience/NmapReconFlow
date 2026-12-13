@@ -1,5 +1,8 @@
 # NmapReconFlow Configuration
-# Copy to ./nmapReconFlow.conf, ~/.nmapReconFlow.conf, or ~/.config/nmapReconFlow/config
+# User defaults: ~/.config/nmapReconFlow/config or ~/.nmapReconFlow.conf
+# Local files require explicit selection with -c ./nmapReconFlow.conf.
+# Use literal values, absolute paths and true/false. Quote paths with spaces.
+# Keep files with webhook URLs private. Shell expressions are unsupported.
 # All values shown are defaults. Uncomment and modify as needed.
 
 # ============================================================
@@ -28,6 +31,7 @@
 # Scan Behavior
 # ============================================================
 # DEFAULT_SCAN_TYPE=All          # Default scan type
+# DRY_RUN=false                  # Offline settings preview only
 # AUTOPILOT=false                # Run without prompts
 # EXCLUDE_FILE=                  # File of IPs / IPv4 CIDRs / hostnames never to scan
 #                                #   (same as -x/--exclude)
@@ -84,25 +88,16 @@
 #                                #   nmap_merged.xml/.gnmap (see exports/README.txt)
 
 # ============================================================
-# Extra Recon
+# Review-only suggestions
 # ============================================================
 # ENABLE_WHATWEB=true            # whatweb -a 1 fingerprint per web port
 # ENABLE_SERVICE_NSE=true        # Safe NSE scripts per service (NFS, MySQL, MSSQL,
 #                                #   RDP, Redis, MongoDB, VNC, SMTP, IMAP, POP3, ...)
 # ENABLE_SSH_AUDIT=true          # ssh-audit per SSH port (when installed)
-# RUN_NUCLEI=false               # nuclei against discovered web URLs (active checks)
-# NUCLEI_SEVERITY=low,medium,high,critical
-# RUN_SCREENSHOTS=false          # gowitness screenshots of discovered web URLs
+# Follow-up suggestions are for review only. Automatic execution was retired.
 
 # ============================================================
 # Notifications (completion webhook)
 # ============================================================
 # NOTIFY_WEBHOOK=                # Slack/Discord/generic webhook URL (empty = off)
 # NOTIFY_STYLE=slack             # slack|discord|generic payload format
-
-# ============================================================
-# Brute Force (intrusive - off by default, lockout risk)
-# ============================================================
-# RUN_BRUTE=false                # Auto-run hydra against ssh/ftp/rdp
-# BRUTE_USERLIST=metasploit/unix_users.txt   # Resolved via find_wordlist
-# BRUTE_PASSLIST=rockyou.txt                 # Resolved via find_wordlist

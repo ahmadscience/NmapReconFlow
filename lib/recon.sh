@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NmapReconFlow - Recon recommendation and execution
+# NmapReconFlow - Review-only recommendations
 
 is_tool_skipped() {
     local tool="$1"
@@ -133,7 +133,7 @@ reconRecommend() {
             # such as "|_http-open-proxy: ...".
             [[ "${line}" =~ ^[0-9]+/tcp ]] || continue
             if echo "${line}" | grep -i -q http; then
-                local port urlType extensions
+                local port urlType
                 port="$(echo "${line}" | cut -d "/" -f 1)"
                 if echo "${line}" | grep -q ssl/http; then
                     urlType='https://'
@@ -156,74 +156,10 @@ reconRecommend() {
                     echo "whatweb --color=never -a 1 \"${urlType}${webHost}:${port}\" | tee \"$(recon_outfile whatweb "${HOST}" "${port}")\""
                 fi
 
-                # Probe which index.<ext> the server answers so directory
-                # brute force only tries relevant extensions. Bounded by a
-                # timeout; skipped in dry-run (it would hit the target).
-                if command -v ffuf >/dev/null 2>&1 && ! is_tool_skipped "ffuf"; then
-                    extensions=""
-                    if ! $DRY_RUN; then
-                        local tmpindex
-                        tmpindex="$(mktemp ./index.XXXXXX)"
-                        echo 'index' >"$tmpindex"
-                        extensions="$(run_with_timeout 60 "ffuf probe" ffuf -s -w "${tmpindex}":FUZZ -mc '200,302' -e '.asp,.aspx,.html,.jsp,.php' -u "${urlType}${webHost}:${port}/FUZZ" 2>/dev/null | awk -vORS=, -F 'index' '{print $2}' | sed 's/,$//')"
-                        rm -f "$tmpindex"
-                    fi
-                    local rate_flag="" ext_flag=""
-                    [ "${FFUF_RATE:-0}" -gt 0 ] 2>/dev/null && rate_flag="-rate ${FFUF_RATE}"
-                    [ -n "${extensions}" ] && ext_flag="-e '${extensions}'"
-                    echo "ffuf -ic -w \"${dirb_wordlist}\" ${ext_flag} ${rate_flag} -u \"${urlType}${webHost}:${port}/FUZZ\" | tee \"$(recon_outfile ffuf "${HOST}" "${port}")\""
-                elif command -v gobuster >/dev/null 2>&1 && ! is_tool_skipped "gobuster"; then
-                    extensions=""
-                    if ! $DRY_RUN; then
-                        local tmpindex
-                        tmpindex="$(mktemp ./index.XXXXXX)"
-                        echo 'index' >"$tmpindex"
-                        extensions="$(run_with_timeout 60 "gobuster probe" gobuster dir -w "${tmpindex}" -t ${GOBUSTER_THREADS} -qnkx '.asp,.aspx,.html,.jsp,.php' -s '200,302' -b '' -u "${urlType}${webHost}:${port}" 2>/dev/null | awk -vORS=, -F 'index' '{print $2}' | sed 's/,$//')"
-                        rm -f "$tmpindex"
-                    fi
-                    local ext_flag=""
-                    [ -n "${extensions}" ] && ext_flag="-x '${extensions}'"
-                    echo "gobuster dir -w \"${dirb_wordlist}\" -t ${GOBUSTER_THREADS} -ek ${ext_flag} -u \"${urlType}${webHost}:${port}\" -o \"$(recon_outfile gobuster "${HOST}" "${port}")\""
-                fi
                 echo
             fi
         done
 
-        # CMS recon
-        if [ -f "nmap/Script_${HOST}.nmap" ]; then
-            local cms
-            cms="$(grep http-generator "nmap/Script_${HOST}.nmap" | cut -d " " -f 2)"
-            if [ -n "${cms}" ]; then
-                local cms_line
-                for cms_line in ${cms}; do
-                    local port
-                    port="$(sed -n 'H;x;s/\/.*'"${cms_line}"'.*//p' "nmap/Script_${HOST}.nmap")"
-
-                    case "${cms_line}" in
-                        Joomla*|WordPress|Drupal)
-                            printf "${NC}\n"
-                            printf "${YELLOW}CMS Recon:\n"
-                            printf "${NC}\n"
-                            ;;
-                    esac
-                    case "${cms_line}" in
-                        Joomla*)
-                            ! is_tool_skipped "joomscan" && echo "joomscan --url \"${HOST}:${port}\" | tee \"$(recon_outfile joomscan "${HOST}" "${port}")\""
-                            ;;
-                        WordPress)
-                            if ! is_tool_skipped "wpscan"; then
-                                local throttle_flag=""
-                                [ "${WPSCAN_THROTTLE:-0}" -gt 0 ] 2>/dev/null && throttle_flag="--throttle ${WPSCAN_THROTTLE}"
-                                echo "wpscan --url \"${HOST}:${port}\" --enumerate p ${throttle_flag} | tee \"$(recon_outfile wpscan "${HOST}" "${port}")\""
-                            fi
-                            ;;
-                        Drupal)
-                            ! is_tool_skipped "droopescan" && echo "droopescan scan drupal -u \"${HOST}:${port}\" | tee \"$(recon_outfile droopescan "${HOST}" "${port}")\""
-                            ;;
-                    esac
-                done
-            fi
-        fi
     fi
 
     # Non-standard web port detection
@@ -257,34 +193,12 @@ reconRecommend() {
         done
     fi
 
-    # Web vulnerability templates + screenshots over every discovered URL
-    # (opt-in: nuclei sends active checks; gowitness drives a browser).
+    # Keep the URL list for offline review.
     IFS="${origIFS}"
     if [ -s "${webUrlsFile}" ]; then
         local _sorted
         _sorted="$(sort -u "${webUrlsFile}")"
         printf '%s\n' "${_sorted}" > "${webUrlsFile}"
-        if [ "${RUN_NUCLEI}" = "true" ] && ! is_tool_skipped "nuclei"; then
-            printf "${NC}\n"
-            printf "${YELLOW}Nuclei:\n"
-            printf "${NC}\n"
-            echo "nuclei -l \"${webUrlsFile}\" -severity \"${NUCLEI_SEVERITY}\" -no-color -silent | tee \"recon/nuclei_${HOST}.txt\""
-            echo
-        fi
-        if [ "${RUN_SCREENSHOTS}" = "true" ] && ! is_tool_skipped "gowitness"; then
-            printf "${NC}\n"
-            printf "${YELLOW}Screenshots:\n"
-            printf "${NC}\n"
-            mkdir -p "recon/screenshots_${HOST}" 2>/dev/null
-            if command -v gowitness >/dev/null 2>&1 && ! gowitness scan --help >/dev/null 2>&1; then
-                # gowitness v2 syntax
-                echo "gowitness file -f \"${webUrlsFile}\" -P \"recon/screenshots_${HOST}\" 2>&1 | tee \"recon/gowitness_${HOST}.txt\""
-            else
-                # gowitness v3 syntax
-                echo "gowitness scan file -f \"${webUrlsFile}\" -s \"recon/screenshots_${HOST}\" 2>&1 | tee \"recon/gowitness_${HOST}.txt\""
-            fi
-            echo
-        fi
     else
         rm -f "${webUrlsFile}" 2>/dev/null
     fi
@@ -421,10 +335,6 @@ reconRecommend() {
         fi
     fi
 
-    # Intrusive follow-ups go to a manual-commands file rather than auto-run,
-    # to avoid account lockouts / noisy brute force during unattended scans.
-    suggest_manual_followups "${file}"
-
     IFS="${origIFS}"
 
     echo
@@ -442,211 +352,19 @@ emit_enum4linux() {
     fi
 }
 
-# Record intrusive, human-in-the-loop commands to recon/_manual_commands.txt.
-# When RUN_BRUTE=true, emit runnable hydra commands for credential services
-# (ssh/ftp/rdp) to stdout so runRecon executes them with real wordlists.
-suggest_manual_followups() {
-    local file="$1"
-    local manual="recon/_manual_commands.txt"
-    mkdir -p recon/ 2>/dev/null
-
-    if [ "${RUN_BRUTE}" = "true" ] && command -v hydra >/dev/null 2>&1; then
-        local ulist plist
-        ulist="$(find_wordlist "${BRUTE_USERLIST}")" || ulist=""
-        plist="$(find_wordlist "${BRUTE_PASSLIST}")" || plist=""
-        if [ -n "${ulist}" ] && [ -n "${plist}" ]; then
-            printf "${RED}RUN_BRUTE enabled: auto-running hydra against credential services (lockout risk!)${NC}\n" >&2
-            local svc
-            for svc in ssh ftp rdp; do
-                case "${svc}" in
-                    ssh) echo "${file}" | grep -q "^22/tcp"  || continue ;;
-                    ftp) echo "${file}" | grep -q "^21/tcp"  || continue ;;
-                    rdp) echo "${file}" | grep -q "^3389/tcp" || continue ;;
-                esac
-                echo "hydra -L \"${ulist}\" -P \"${plist}\" -f -t 4 ${svc}://${HOST} | tee \"recon/hydra_${svc}_${HOST}.txt\""
-            done
-        else
-            log_warning "RUN_BRUTE=true but brute wordlists not found; writing manual commands instead"
-        fi
-    fi
-
-    local -a lines=()
-    echo "${file}" | grep -q "^22/tcp"  && lines+=("# SSH brute force (set USER/PASS lists):" "hydra -L users.txt -P passwords.txt ssh://${HOST}")
-    echo "${file}" | grep -q "^21/tcp"  && lines+=("# FTP brute force / anonymous check:" "hydra -L users.txt -P passwords.txt ftp://${HOST}" "ftp ${HOST}  # try anonymous:anonymous")
-    echo "${file}" | grep -q "^3389/tcp" && lines+=("# RDP brute force:" "hydra -L users.txt -P passwords.txt rdp://${HOST}")
-    echo "${file}" | grep -i -q http    && lines+=("# Web auth brute force (adjust path/form):" "hydra -L users.txt -P passwords.txt ${HOST} http-get /")
-    local spray="crackmapexec"
-    command -v nxc >/dev/null 2>&1 && spray="nxc"   # NetExec, CME's successor
-    echo "${file}" | grep -q "^445/tcp"  && lines+=("# SMB password spray (lockout risk):" "${spray} smb ${HOST} -u users.txt -p passwords.txt")
-    echo "${file}" | grep -q -E "^(5985|5986)/tcp" && lines+=("# WinRM login check (with valid creds):" "${spray} winrm ${HOST} -u USER -p PASS" "evil-winrm -i ${HOST} -u USER -p PASS")
-    echo "${file}" | grep -q "^88/tcp"  && lines+=("# Kerberos user enumeration / AS-REP roast (set DOMAIN):" "kerbrute userenum -d DOMAIN --dc ${HOST} users.txt" "impacket-GetNPUsers DOMAIN/ -dc-ip ${HOST} -usersfile users.txt -no-pass")
-
-    [ ${#lines[@]} -eq 0 ] && return 0
-
-    {
-        echo "# ==== Manual follow-ups for ${HOST} ($(date '+%Y-%m-%d %H:%M')) ===="
-        echo "# These are intrusive (brute force / spraying). Review scope & lockout policy first."
-        local l
-        for l in "${lines[@]}"; do echo "$l"; done
-        echo
-    } >> "${manual}"
-    printf "${YELLOW}Manual follow-up commands written to recon/_manual_commands.txt${NC}\n" >&2
-}
-
-recon() {
-    local IFS=$'\n'
-
-    reconRecommend "${HOST}" | tee "nmap/Recon_${HOST}.nmap"
-    local allRecon
-    allRecon="$(grep "${HOST}" "nmap/Recon_${HOST}.nmap" | cut -d " " -f 1 | sort | uniq)"
-
-    local missingTools=""
-    local tool
-    for tool in ${allRecon}; do
-        if ! command -v "${tool}" >/dev/null 2>&1; then
-            missingTools="$(echo ${missingTools} ${tool} | awk '{$1=$1};1')"
-        fi
-    done
-
-    local availableRecon=""
-    if [ -n "${missingTools}" ]; then
-        printf "${RED}Missing tools (will be skipped): ${NC}${missingTools}\n"
-        printf "\n${RED}You can install with:\n"
-        printf "${YELLOW}%s\n" "$(IFS="${origIFS}"; install_hint "${missingTools}")"
-        printf "${NC}\n\n"
-        availableRecon="$(echo "${allRecon}" | tr " " "\n" | awk -vORS=', ' '!/'"$(echo "${missingTools}" | tr " " "|")"'/' | sed 's/..$//')"
-    else
-        availableRecon="$(echo "${allRecon}" | tr "\n" " " | sed 's/\ /,\ /g' | sed 's/..$//')"
-    fi
-
-    if [ -n "${availableRecon}" ]; then
-        if $AUTOPILOT; then
-            printf "${GREEN}Autopilot: Running all recon commands automatically\n${NC}\n"
-            runRecon "${HOST}" "All"
-        else
-            local reconCommand=""
-            local secs=30
-            local count=0
-            while [ "${reconCommand}" != "!" ]; do
-                printf "${YELLOW}\n"
-                printf "Which commands would you like to run?${NC}\nAll (Default), ${availableRecon}, Skip <!>\n\n"
-                while [ ${count} -lt ${secs} ]; do
-                    local tlimit=$((secs - count))
-                    if $IS_TTY; then
-                        printf "\033[2K\rRunning Default in (${tlimit})s: "
-                    elif [ "${count}" -eq 0 ]; then
-                        printf "Running Default in ${secs}s unless you choose: "
-                    fi
-                    read -t 1 -r reconCommand || true
-                    count=$((count + 1))
-                    [ -n "${reconCommand}" ] && break
-                done
-                if [[ "${reconCommand}" =~ ^[Aa]ll$ ]] || [ -z "${reconCommand}" ]; then
-                    runRecon "${HOST}" "All"
-                    reconCommand="!"
-                elif [[ " ${availableRecon}," == *" ${reconCommand},"* ]]; then
-                    runRecon "${HOST}" "${reconCommand}"
-                    reconCommand="!"
-                elif [ "${reconCommand}" = "Skip" ] || [ "${reconCommand}" = "!" ]; then
-                    reconCommand="!"
-                    echo
-                    echo
-                    echo
-                else
-                    printf "${NC}\n"
-                    printf "${RED}Incorrect choice!\n"
-                    printf "${NC}\n"
-                fi
-            done
-        fi
-    else
-        if [ -n "${allRecon}" ]; then
-            printf "${YELLOW}No runnable recon commands: every recommended tool is missing (see above).\n"
-        else
-            printf "${YELLOW}No Recon Recommendations found...\n"
-        fi
-        printf "${NC}\n\n\n"
-    fi
-
-    IFS="${origIFS}"
-}
-
+# Older reports can contain tool statuses. New recommendations are data only.
 declare -A RECON_TOOL_STATUS=()
 declare -A RECON_TOOL_DURATION=()
 
-runRecon() {
-    echo
-    echo
-    echo
-    printf -- "${GREEN}---------------------Running Recon Commands--------------------\n"
-    printf "${NC}\n"
-
-    local IFS=$'\n'
-    local reconCommands
-
-    mkdir -p recon/
-
-    if [ "$2" = "All" ]; then
-        reconCommands="$(grep "${HOST}" "nmap/Recon_${HOST}.nmap")"
-    else
-        reconCommands="$(grep "${HOST}" "nmap/Recon_${HOST}.nmap" | grep "$2")"
+recon() {
+    local report="nmap/Recon_${HOST}.nmap"
+    if [[ -L "$report" || ( -e "$report" && ! -f "$report" ) ]]; then
+        printf '%s\n' 'Cannot save recommendations. Choose a fresh output folder.' >&2
+        return 1
     fi
-
-    local line
-    for line in ${reconCommands}; do
-        local currentScan
-        currentScan="$(echo "${line}" | cut -d ' ' -f 1)"
-        local fileName
-        fileName="$(recon_line_outfile "${line}")"
-        # Already-present output = finished on a previous (resumed) run.
-        if [ -n "${fileName}" ] && [ ! -f "recon/${fileName}" ]; then
-            # Not installed: record and move on instead of "running" it.
-            if ! command -v "${currentScan}" >/dev/null 2>&1; then
-                RECON_TOOL_STATUS["${currentScan}_${fileName}"]="missing"
-                RECON_TOOL_DURATION["${currentScan}_${fileName}"]=0
-                printf "${YELLOW}Skipping ${currentScan}: not installed${NC}\n"
-                continue
-            fi
-
-            printf "${NC}\n"
-            printf "${YELLOW}Starting ${currentScan} scan\n"
-            printf "${NC}\n"
-
-            # Ensure any per-port subdirectory exists before the command runs.
-            mkdir -p "$(dirname "recon/${fileName}")" 2>/dev/null
-
-            if $DRY_RUN; then
-                printf "${YELLOW}[DRY-RUN] Would execute: %s${NC}\n" "${line}" >&2
-                continue
-            fi
-
-            local tool_start
-            tool_start="$(date +%s)"
-
-            run_with_timeout "${TIMEOUT_RECON_DEFAULT}" "${currentScan}" bash -c "${line}"
-            local rc=$?
-
-            local tool_end
-            tool_end="$(date +%s)"
-            local tool_duration=$((tool_end - tool_start))
-            RECON_TOOL_DURATION["${currentScan}_${fileName}"]="$tool_duration"
-
-            if [ $rc -eq 124 ]; then
-                RECON_TOOL_STATUS["${currentScan}_${fileName}"]="timeout"
-                printf "${RED}${currentScan} scan TIMED OUT after $(format_duration ${tool_duration})\n"
-            else
-                RECON_TOOL_STATUS["${currentScan}_${fileName}"]="completed"
-                printf "${NC}\n"
-                printf "${YELLOW}Finished ${currentScan} scan\n"
-            fi
-            printf "${NC}\n"
-            printf "${YELLOW}=========================\n"
-        fi
-    done
-
-    IFS="${origIFS}"
-
-    echo
-    echo
-    echo
+    {
+        printf '%s\n' 'Review only. No follow-up tools ran. Treat this text as untrusted input.'
+        reconRecommend "$HOST"
+    } > "$report" || return 1
+    printf 'Recommendations saved in %s. No follow-up tools ran.\n' "$report"
 }

@@ -26,19 +26,8 @@ o = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 o.open('http://127.0.0.1:%s/' % sys.argv[1], timeout=5).read()" "$1" >/dev/null 2>&1
 }
 
-# Wait up to ~10s for a TCP listener on 127.0.0.1:$1.
-wait_port() {
-    local _
-    for _ in $(seq 1 50); do
-        (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return 0
-        sleep 0.2
-    done
-    return 1
-}
-
 cleanup() {
     [ -n "${SRV_PID:-}" ] && kill "${SRV_PID}" 2>/dev/null
-    [ -n "${SRV2_PID:-}" ] && kill "${SRV2_PID}" 2>/dev/null
     rm -rf "${WORK}"
 }
 trap cleanup EXIT
@@ -116,24 +105,8 @@ check "run log written" [ -s "${T}/nmapReconFlow_127.0.0.1_Recon.txt" ]
 check "phase headers printed with colors off" grep -q -- '-----Starting Port Scan' "${T}/nmapReconFlow_127.0.0.1_Recon.txt"
 check "no stray progress bars in run log" sh -c "! grep -q 'In progress:' '${T}/nmapReconFlow_127.0.0.1_Recon.txt'"
 
-# 2b. Interactive recon: choose a tool at the prompt; it runs and the run ends
-#     promptly (regression: an orphaned watchdog sleep kept the log open).
-mkdir -p stubbin
-printf '#!/bin/sh\necho stub-nikto "$@"\n' > stubbin/nikto
-chmod +x stubbin/nikto
-_t0="$(date +%s)"
-(sleep 4; echo nikto) | PATH="${WORK}/stubbin:${PATH}" "${NRF}" -H 127.0.0.1 -t Recon --no-exports -o interactive > interactive.log 2>&1
-_t1="$(date +%s)"
-check "interactive recon ran chosen tool" grep -q 'stub-nikto' "interactive/recon/nikto_127.0.0.1_${PORT}.txt"
-# (On the macOS runner the plain run takes ~2 min: nmap there can't
-# fingerprint the Python test server, so -sV tries all ~30 probes with 5s
-# timeouts. Real servers are identified in seconds on macOS too.)
-# Relative to the identical non-interactive run above on this machine: the
-# regression this guards (an orphaned watchdog sleep holding the run log open)
-# adds the full recon timeout (~600s); the prompt and a stub tool add ~10s.
-check "interactive run finished promptly ($((_t1 - _t0))s vs ${SINGLE_SECS}s plain)" \
-    [ $((_t1 - _t0)) -lt $((SINGLE_SECS + 90)) ]
-check "recon tool status in report" grep -q 'tool: nikto' interactive/summary.md
+check "recommendations are review only" grep -q 'No follow-up tools ran' "${T}/nmap/Recon_127.0.0.1.nmap"
+check "no automatic follow-up results" test ! -e "${T}/recon/nikto_127.0.0.1_${PORT}.txt"
 
 # 3. Resume: completed phases are skipped
 "${NRF}" -H 127.0.0.1 -t Recon -a --resume -o single > resume.log 2>&1
@@ -194,27 +167,6 @@ fi
 #     does not own: the web server started at the top must still answer.
 check "unrelated web server still alive after signal/UDP tests" http_alive "${PORT}"
 
-# 9. A real recon tool, when one is installed (the Kali CI job installs
-#    nikto). Section 2b uses a stub; this exercises the real tee/timeout path
-#    and a real tool's output file. It gets its own fresh web server on
-#    another top-1000 port, and the shared one is stopped first, so this
-#    measures nikto and nothing else (a heavy nikto run in section 2 has
-#    already hit the shared server with thousands of requests).
-PORT2=8080
-if command -v nikto >/dev/null 2>&1; then
-    kill "${SRV_PID}" 2>/dev/null; wait "${SRV_PID}" 2>/dev/null; SRV_PID=""
-    (cd www && exec python3 -m http.server "${PORT2}" --bind 127.0.0.1 >/dev/null 2>&1) &
-    SRV2_PID=$!
-    check "dedicated web server for real recon is up" wait_port "${PORT2}"
-    "${NRF}" -H 127.0.0.1 -t Recon -a --no-exports -o realrecon > realrecon.log 2>&1
-    check "real recon run exits 0" [ $? -eq 0 ]
-    check "real recon found port ${PORT2} open" grep -q "^${PORT2}/tcp *open" realrecon/nmap/Port_127.0.0.1.nmap
-    check "real nikto wrote non-empty output" [ -s "realrecon/recon/nikto_127.0.0.1_${PORT2}.txt" ]
-    check "real recon tool recorded in report" grep -q 'tool: nikto' realrecon/summary.md
-else
-    echo "# (no real recon tool installed; skipping real-recon check)"
-fi
-
 # 10. --explore with no view on a non-terminal prints the summary and exits
 #     (the menu itself opens only on a TTY; it is unit-tested in test_export.sh).
 printf '' | "${NRF}" --explore "${T}" > explore_default.out 2>/dev/null
@@ -223,7 +175,7 @@ check "--explore with no view prints summary on non-tty" grep -q '127.0.0.1' exp
 echo
 printf '# e2e: %d passed, %d failed\n' "${pass}" "${fail}"
 if [ "${fail}" -gt 0 ]; then
-    for _log in single.log camp.log sig.log udp.log realrecon.log; do
+    for _log in single.log camp.log sig.log udp.log; do
         [ -f "${_log}" ] || continue
         echo "# --- ${_log} ---"; tail -n 40 "${_log}"
     done
