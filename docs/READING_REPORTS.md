@@ -4,6 +4,26 @@ Open the [sample report](../tests/fixtures/Port_testhost.nmap) in another
 tab. It contains a saved example for a fictional host called `testhost`.
 Everything in this lesson is already on the page.
 
+## Did the work finish?
+
+In `summary.md`, start with **What finished?** below the technical header.
+For example, a report might say **Steps finished in this run: 1 of 3**.
+
+| Step | Outcome | How to read it |
+| --- | --- | --- |
+| Port | Finished | This step recorded a successful end. |
+| Script | Time limit reached | Some details may be missing, even if a file exists. |
+| Recon | No outcome recorded | There is no evidence that this step finished. |
+
+**Failed** means a step returned an error. **Skipped** means the step did
+not run. **Previously completed** means a prior result was reused. Only steps
+that finished during this run count toward the total. A report can combine
+current and older files if a folder was reused.
+
+If a summary is missing, [preserve the saved files](RESULTS.md#save-a-copy-after-an-interruption)
+before reusing the folder. A missing record tells you nothing about the state
+of a port.
+
 ## What does an open port mean?
 
 A port is a numbered endpoint for a network connection. In this example,
@@ -27,6 +47,22 @@ Read the last row from left to right.
 **Does an open port mean the computer is vulnerable?** No. A public website
 normally accepts connections. Whether that is expected depends on the
 computer's purpose and who should have access.
+
+**What about `open|filtered`?** The report shows this as **open or filtered**.
+The evidence could not distinguish those possibilities. Treat it as uncertain.
+
+## What does a CVE reference mean?
+
+A CVE is the public identifier for a reported software vulnerability.
+The Markdown table tells you where a reference appeared. A match alone cannot
+tell you whether the installed software has the affected code or a patch.
+Ask the system owner to compare the installed version and patch history
+with the vendor's advisory.
+
+Older reports and the machine-readable `confidence` field can use labels
+such as `confirmed` or `probable`. These labels reflect the source file.
+They cannot establish that a vulnerability exists. An empty table also
+cannot establish that a system is secure.
 
 ## How many ports did the report cover?
 

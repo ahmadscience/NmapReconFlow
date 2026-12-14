@@ -91,12 +91,14 @@ Skips interactive prompts. Generated suggestions remain review only.
 Each target gets its own output directory. A campaign summary is generated at the end.
 
 ### Summary Report
-After scanning, `summary.md` is generated with:
+Open `summary.md` and start with [What finished?](docs/READING_REPORTS.md#did-the-work-finish)
+to see which steps finished, failed, timed out or used previous results.
+The report also includes the following details.
 - **YAML front matter**: structured data for AI tools and scripts (ports, services, vulns, timing)
-- **Open ports table** with service versions and discovery source
+- **Recorded port states** with service versions and discovery source
 - **Port discovery timeline**: which scan found which ports
-- **Vulnerability findings** with confidence levels (confirmed/probable/potential)
-- **Scan phase summary** with durations
+- **CVE references** with their source and limits
+- **Step outcomes** with durations when available
 
 ### Configuration
 Settings are optional. For personal defaults, use

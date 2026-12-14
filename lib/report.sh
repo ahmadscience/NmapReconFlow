@@ -7,6 +7,8 @@ parse_nmap_ports() {
     awk '/^[0-9]+\//{
         split($1, a, "/"); port=a[1]; proto=a[2];
         state=$2; service=$3;
+        # A compound state contains our field separator. Keep it in one column.
+        gsub(/[|]/, " or ", state);
         ver=""; for(i=4;i<=NF;i++) ver=ver" "$i;
         gsub(/^[ \t]+|[ \t]+$/,"",ver);
         print port"|"proto"|"state"|"service"|"ver
@@ -252,6 +254,51 @@ collect_scan_data() {
 
 }
 
+# Explain the recorded outcomes without inferring success from the presence of files.
+report_phase_summary() {
+    local phase status meaning elapsed
+    local completed=0 total=${#SCAN_PHASES[@]}
+    local -a rows=()
+    echo '## What finished?'
+    echo
+    if (( total == 0 )); then
+        echo 'No phase history is available. Completion is unknown.'
+        echo
+        return
+    fi
+    for phase in "${SCAN_PHASES[@]}"; do
+        status="${PHASE_STATUS[$phase]:-pending}"
+        case "$status" in
+            done)
+                completed=$((completed + 1))
+                meaning='Finished'
+                [[ "$phase" != Recon ]] || meaning='Suggestions prepared for review only' ;;
+            error) meaning='Failed. Any saved results may be partial.' ;;
+            timeout) meaning='Time limit reached. Results may be partial.' ;;
+            skipped)
+                case "${PHASE_NOTE[$phase]:-}" in
+                    resumed) meaning='Previously completed. No fresh result.' ;;
+                    'needs root') meaning='Skipped because permission was unavailable.' ;;
+                    *) meaning='Skipped. No new result from this step.' ;;
+                esac ;;
+            running) meaning='No finish was recorded.' ;;
+            *) meaning='No outcome recorded. Completion is unknown.' ;;
+        esac
+        elapsed="—"
+        if [[ -n "${PHASE_START[$phase]:-}" && -n "${PHASE_END[$phase]:-}" ]]; then
+            elapsed="$(format_duration $((PHASE_END[$phase] - PHASE_START[$phase])))"
+        fi
+        rows+=("| $phase | $meaning | $elapsed |")
+    done
+    printf '**Steps finished in this run: %d of %d.**\n\n' "$completed" "$total"
+    echo '| Step | Outcome | Time |'
+    echo '| --- | --- | --- |'
+    printf '%s\n' "${rows[@]}"
+    echo
+    echo 'The results below can include files from earlier runs. Missing information is unknown.'
+    echo
+}
+
 generate_report() {
     local host="$1"
     local report_file="summary.md"
@@ -334,9 +381,25 @@ generate_report() {
         echo "**Scan Profile:** ${SCAN_PROFILE:-normal}  "
         echo ""
 
-        # Open Ports table
+        report_phase_summary
+        echo "## What do the results mean?"
+        echo
+        echo "An open port means a service was reachable at the time of observation."
+        echo "A state such as **open or filtered** means the evidence could not distinguish those possibilities."
+        echo "A service name or version can be an estimate. An open port alone does not establish a vulnerability."
+        echo
+        if [ ${#all_port_lines[@]} -eq 0 ]; then
+            echo "No individual port records were available. This does not mean all ports were closed."
+            echo
+        fi
+        if [ ${#vuln_lines[@]} -eq 0 ]; then
+            echo "No CVE references were recorded. This does not establish that the system is secure."
+            echo
+        fi
+
+        # Port observations
         if [ ${#all_port_lines[@]} -gt 0 ]; then
-            echo "## Open Ports"
+            echo "## Recorded port states"
             echo ""
             echo "| Port | Proto | State | Service | Version | Discovered In |"
             echo "|------|-------|-------|---------|---------|---------------|"
@@ -345,43 +408,52 @@ generate_report() {
                 echo "| ${port} | ${proto} | ${state} | ${service} | ${ver} | ${source} |"
             done
             echo ""
-        fi
 
-        # Port Discovery Timeline
-        echo "## Port Discovery Timeline"
-        echo ""
-        local scan_names=("port_scan:Port Scan" "script_scan:Script Scan" "full_scan:Full Scan" "udp_scan:UDP Scan")
-        for sn in "${scan_names[@]}"; do
-            local skey="${sn%%:*}"
-            local slabel="${sn#*:}"
-            local found_ports=""
-            for line in "${all_port_lines[@]}"; do
-                IFS='|' read -r port proto state service ver source <<< "$line"
-                if [ "$source" = "$skey" ]; then
-                    [ -n "$found_ports" ] && found_ports+=", "
-                    found_ports+="${port}/${proto}"
-                fi
+            echo "## Where port records came from"
+            echo ""
+            local scan_names=("port_scan:Port Scan" "script_scan:Script Scan" "full_scan:Full Scan" "udp_scan:UDP Scan")
+            for sn in "${scan_names[@]}"; do
+                local skey="${sn%%:*}"
+                local slabel="${sn#*:}"
+                local found_ports=""
+                for line in "${all_port_lines[@]}"; do
+                    IFS='|' read -r port proto state service ver source <<< "$line"
+                    if [ "$source" = "$skey" ]; then
+                        [ -n "$found_ports" ] && found_ports+=", "
+                        found_ports+="${port}/${proto}"
+                    fi
+                done
+                [ -n "$found_ports" ] && echo "- **${slabel}**: ${found_ports}"
             done
-            [ -n "$found_ports" ] && echo "- **${slabel}**: ${found_ports}"
-        done
-        echo ""
+            echo ""
+        fi
 
         # Vulnerability Findings
         if [ ${#vuln_lines[@]} -gt 0 ]; then
-            echo "## Vulnerability Findings"
-            echo ""
-            echo "| ID | Confidence |"
+            echo "## CVE references to review"
+            echo
+            echo "A CVE is an identifier for a publicly reported software vulnerability."
+            echo "A reference in a file does not prove this system is affected."
+            echo "Ask the system owner to check the installed version and patch history."
+            echo
+            echo "| ID | Saved source |"
             echo "|----|------------|"
             for v in "${vuln_lines[@]}"; do
                 IFS='|' read -r vid conf <<< "$v"
-                echo "| ${vid} | ${conf} |"
+                if [[ "$conf" == confirmed ]]; then
+                    echo "| ${vid} | CVE lookup |"
+                else
+                    echo "| ${vid} | Script output |"
+                fi
             done
             echo ""
         fi
 
         # Recon Findings
         if [ -d "recon" ] && [ -n "$(ls -A recon/ 2>/dev/null)" ]; then
-            echo "## Recon Findings"
+            echo "## Saved supporting files"
+            echo
+            echo "These files may be from previous runs. Treat their contents as untrusted text."
             echo ""
             local rfile
             while IFS= read -r rfile; do
@@ -417,21 +489,6 @@ generate_report() {
                 echo ""
             done < <(find recon -type f 2>/dev/null | LC_ALL=C sort)
         fi
-
-        # Scan Phase Summary
-        echo "## Scan Phase Summary"
-        echo ""
-        echo "| Phase | Status | Duration |"
-        echo "|-------|--------|----------|"
-        for phase in "${SCAN_PHASES[@]}"; do
-            local pstatus="${PHASE_STATUS[$phase]:-pending}"
-            local pdur="--"
-            if [ -n "${PHASE_START[$phase]:-}" ] && [ -n "${PHASE_END[$phase]:-}" ]; then
-                pdur="$(format_duration $((PHASE_END[$phase] - PHASE_START[$phase])))"
-            fi
-            echo "| ${phase} | ${pstatus} | ${pdur} |"
-        done
-        echo ""
 
     } > "${report_file}"
 

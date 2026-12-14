@@ -35,6 +35,10 @@ This development version includes breaking changes. No release has been publishe
 
 
 ### Added
+- Markdown summaries lead with step outcomes, distinguish prior results
+  from fresh work and explain missing records and CVE references.
+- Compound port states such as `open|filtered` appear as `open or filtered`
+  in parsed reports and exports so the service stays in its own column.
 - [Check a saved copy](docs/RESULTS.md#check-a-saved-copy) with `--verify`.
   The check reads the private folder offline and identifies missing,
   changed and unindexed files without needing the originals.
