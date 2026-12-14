@@ -35,6 +35,9 @@ This development version includes breaking changes. No release has been publishe
 
 
 ### Added
+- The offline index explains the latest readable status of each recorded
+  phase. It flags incomplete entries and distinguishes skipped work from
+  errors and timeouts.
 - [Offline text preservation](docs/RESULTS.md#save-a-copy-after-an-interruption) copies existing reports into a private folder with a plain-text index.
 - `sh nmapReconFlow.sh --sample` displays a short offline lesson before loading any settings.
 - `install.sh --no-link` leaves system commands untouched. Existing unrelated links and files are preserved.
@@ -48,7 +51,7 @@ This development version includes breaking changes. No release has been publishe
   gowitness for retired features. Existing installations are left untouched.
 
 ### Tests / CI
-- Six offline tests cover report copies, missing summaries, interrupted
+- Offline tests cover report copies, missing summaries, interrupted
   copies, duplicate filenames, unsafe links and invalid destinations.
 - The build checks shell syntax and fails on unsuppressed ShellCheck warnings.
 - Follow-up execution tests now check that suggestions remain inert.

@@ -95,6 +95,32 @@ class OfflineCopy(unittest.TestCase):
         self.assertEqual((folder / "0001.txt").read_text(), "first")
         self.assertEqual((self.src / "b.log").read_text(), "second")
 
+    def test_explains_outcomes_and_repeated_phases(self):
+        (self.src / ".nmapReconFlow.state").write_bytes(
+            b"Port=error\nScript=timeout\nUDP=skipped\nPort=done\r\nFull=error\n"
+        )
+        index = (self.copy() / "INDEX.txt").read_text()
+        self.assertIn("Port was recorded as finished", index)
+        self.assertNotIn("Port was unfinished", index)
+        self.assertIn("Script was unfinished (time limit reached)", index)
+        self.assertIn("UDP was skipped", index)
+        self.assertIn("Full was unfinished (error)", index)
+
+    def test_torn_and_untrusted_progress(self):
+        (self.src / ".nmapReconFlow.state").write_bytes(
+            b"Port=done\n" + b"x" * 128 + b"Full=done\n\xff=bad\nsecret=done\nScript=done"
+        )
+        index = (self.copy() / "INDEX.txt").read_text()
+        self.assertIn("Port was recorded as finished", index)
+        self.assertIn("Later progress is unknown", index)
+        self.assertNotIn("Full was", index)
+        self.assertNotIn("Script was", index)
+        self.assertNotIn("secret", index)
+
+    def test_no_phase_record(self):
+        (self.src / "summary.md").write_text("partial")
+        self.assertIn("Progress unknown", (self.copy() / "INDEX.txt").read_text())
+
     def test_empty(self):
         self.copy(1)
         (self.src / "summary.md").touch()

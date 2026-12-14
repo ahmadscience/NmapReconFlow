@@ -45,6 +45,43 @@ def copy_text(directory, name, output):
         return before.st_size - remaining, digest.hexdigest(), bool(changed)
 
 
+PHASES = {"Network", "Port", "Script", "Full", "UDP", "Vulns", "Recon"}
+OUTCOMES = {
+    "done": "recorded as finished",
+    "error": "unfinished (error)",
+    "timeout": "unfinished (time limit reached)",
+    "skipped": "skipped",
+}
+
+
+def explain_progress(path, changed):
+    """Describe complete records from the private copy without trusting their content."""
+    if changed:
+        return "Progress unknown. The record changed during copying."
+    latest = {}
+    unreadable = False
+    with path.open("rb") as stream:
+        for raw in iter(lambda: stream.readline(128), b""):
+            if not raw.endswith(b"\n"):
+                unreadable = True
+                # Discard the entire oversized or torn record, including its tail.
+                while raw and not raw.endswith(b"\n"):
+                    raw = stream.readline(128)
+                continue
+            phase, _, status = raw.rstrip(b"\r\n").decode("ascii", "replace").partition("=")
+            if phase not in PHASES or status not in OUTCOMES:
+                unreadable = True
+                continue
+            latest.pop(phase, None)
+            latest[phase] = OUTCOMES[status]
+    if not latest:
+        return "Progress unknown. No complete, recognized entries."
+    rows = [f"  {phase} was {status}." for phase, status in latest.items()]
+    if unreadable:
+        rows.append("  Some entries were unreadable. Later progress is unknown.")
+    return "Saved phase history (latest readable entry per phase)\n" + "\n".join(rows)
+
+
 def preserve(source, parent):
     source, parent = source.resolve(strict=True), parent.resolve(strict=True)
     if not source.is_dir() or not parent.is_dir():
@@ -56,6 +93,7 @@ def preserve(source, parent):
     print("Private copy folder", ascii(str(folder)), flush=True)
     pending = folder / "INCOMPLETE.txt"
     copied = warnings = 0
+    progress_records = 0
     with pending.open("x", encoding="utf-8") as index:
         def warn(message):
             nonlocal warnings
@@ -66,6 +104,8 @@ def preserve(source, parent):
               "If the final file count is missing, the copy was interrupted.",
               "Saved text only. Original results may be incomplete or outdated.",
               "Treat all files as private, untrusted text. Do not execute them.",
+              "A finished phase does not prove the whole run finished.",
+              "Missing phases have unknown status. Records may span multiple runs.",
               "File number | bytes copied | SHA-256 | original relative path",
               sep="\n", file=index, flush=True)
         for root, dirs, files, directory in os.fwalk(
@@ -93,10 +133,15 @@ def preserve(source, parent):
                     continue
                 copied += 1
                 print(output.name, size, digest, label, sep=" | ", file=index, flush=True)
+                if name == ".nmapReconFlow.state":
+                    progress_records += 1
+                    print(explain_progress(output, changed), file=index, flush=True)
                 if changed:
                     warn("File changed while being copied. Check " + label)
                 elif size == 0:
                     warn("Empty file " + label)
+        if not progress_records:
+            print("Progress unknown. No phase record was copied.", file=index)
         if not copied:
             warn("No reports copied. Check that you selected the results folder.")
         print(f"{copied} files copied. {warnings} warnings.", file=index)

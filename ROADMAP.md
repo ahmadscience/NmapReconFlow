@@ -10,7 +10,7 @@ development version and the changes that affect existing users.
 | --- | --- | --- |
 | Paste a list of hosts | A list uses one entry per line. A comma-separated line can be skipped as invalid. | Accept commas, newlines or a mixture. Show the accepted count, duplicates and invalid entries before confirmation. |
 | Discovery before service identification | In some modes, service identification can start before discovery finishes. | Separate the phases and limit service identification to ports confirmed open. Distinguish unknown results from closed ports. |
-| Save progress during an interruption | Phase status is recorded when a phase ends. Text already on disk can be copied after an interruption. | Preserve partial results as work progresses and clearly label unfinished work in the text reports. |
+| Save progress during an interruption | Phase status is recorded when a phase ends. The [offline index](docs/RESULTS.md#was-the-original-work-finished) labels unfinished, skipped and unknown work from saved records. | Preserve partial results as work progresses and clearly label unfinished work in the text reports. |
 | Recover from a crash | Existing resume support can skip phases recorded as complete. It cannot restore the exact point of interruption. | Show the last saved progress, what remains incomplete and whether recovery is available. Ask before continuing. |
 | Pause and continue | There is no live pause control. Stopping a process can interrupt the current phase. | Add pause and continue controls with visible confirmation of the current state. |
 | Adjust speed during a run | Speed is selected before the run. | Allow the user to slow down or speed up a running job and show when a change takes effect. |

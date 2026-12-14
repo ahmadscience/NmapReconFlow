@@ -32,6 +32,19 @@ you how far an interrupted phase got.
    means the copy itself stopped early. Keep the original files and any
    numbered copies that were written.
 
+### Was the original work finished?
+
+Look for **Saved phase history** below each progress file in the index.
+For example, `Script was unfinished (time limit reached)` means that
+step timed out. Its files may still contain partial information. A skipped
+step did not run. **Progress unknown** means the helper could not confirm
+what happened. It does not mean the result was empty.
+
+The index shows the latest readable entry for each phase in each saved
+record. A folder can contain older entries from another run. A missing
+final line or a finished phase cannot establish that the whole run finished.
+The index filename describes the copy operation only.
+
 The helper copies recognized logs, progress records, summaries and text
 results, including partial files. It skips links and special files. It
 does not copy screenshots or settings. A successful copy only confirms
