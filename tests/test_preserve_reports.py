@@ -193,6 +193,89 @@ class OfflineCopy(unittest.TestCase):
         index.write_bytes(b"x" * 65536 + b"\n" + index.read_bytes())
         self.assertIn("oversized", self.verify(folder, 1))
 
+    def recover(self, folder, status=0, destination=None):
+        before = set(self.root.glob("recovered-reports-*"))
+        result = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--recover", str(folder),
+             "--destination", str(destination or self.root)],
+            capture_output=True, text=True, cwd=self.root, timeout=10,
+        )
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        created = set(self.root.glob("recovered-reports-*")) - before
+        if status == 2:
+            self.assertFalse(created)
+            return
+        self.assertEqual(len(created), 1)
+        recovered = created.pop()
+        self.assertEqual(recovered.stat().st_mode & 0o777, 0o700)
+        for path in recovered.iterdir():
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+        self.assertIn("Files recovered:", (recovered / "RECOVERY.txt").read_text())
+        return recovered
+
+    def test_recover_without_original_and_repeat(self):
+        report = self.src / ".nmapReconFlow.state"
+        report.write_text("Port=done\nScript=timeout\n")
+        backup = self.copy()
+        report.unlink()
+        self.src.rmdir()
+        before = {f: f.read_bytes() for f in backup.iterdir()}
+        recovered = self.recover(backup)
+        self.assertEqual((recovered / "0001.txt").read_bytes(), before[backup / "0001.txt"])
+        self.assertIn("time limit reached", (recovered / "RECOVERY.txt").read_text())
+        self.assertNotEqual(recovered, self.recover(backup))
+        self.assertEqual(before, {f: f.read_bytes() for f in backup.iterdir()})
+
+    def test_recover_only_matching_files(self):
+        for name in ("a.log", "b.log", "c.log"):
+            (self.src / name).write_text(name)
+        backup = self.copy()
+        (backup / "0001.txt").write_text("x.log")
+        (backup / "0002.txt").unlink()
+        recovered = self.recover(backup, 1)
+        self.assertEqual(sorted(f.name for f in recovered.iterdir()), ["0003.txt", "RECOVERY.txt"])
+        self.assertEqual((recovered / "0003.txt").read_text(), "c.log")
+        notes = (recovered / "RECOVERY.txt").read_text()
+        self.assertIn("Check 0001.txt", notes)
+        self.assertIn("Check 0002.txt", notes)
+
+    def test_recover_partial_index_and_ignore_untrusted_paths(self):
+        (self.src / "a.log").write_text("kept")
+        backup = self.copy()
+        index = backup / "INDEX.txt"
+        raw = index.read_text().replace("a.log", "../../outside")
+        (backup / "INCOMPLETE.txt").write_text(raw + "torn")
+        index.unlink()
+        (backup / "0002.partial").write_text("discard")
+        recovered = self.recover(backup, 1)
+        self.assertEqual((recovered / "0001.txt").read_text(), "kept")
+        self.assertFalse((self.root / "outside").exists())
+        self.assertEqual(len(list(recovered.iterdir())), 2)
+
+    def test_recover_rejects_unsafe_files_and_destinations(self):
+        original = self.src / "saved.log"
+        original.write_text("private")
+        backup = self.copy()
+        self.recover(backup, 2, backup)
+        (backup / "0001.txt").unlink()
+        (backup / "0001.txt").symlink_to(original)
+        recovered = self.recover(backup, 1)
+        self.assertEqual([p.name for p in recovered.iterdir()], ["RECOVERY.txt"])
+        (backup / "INDEX.txt").unlink()
+        (backup / "INDEX.txt").symlink_to(original)
+        self.recover(backup, 2)
+
+    def test_recover_after_missing_index_row(self):
+        for name in ("a.log", "b.log", "c.log"):
+            (self.src / name).write_text(name)
+        backup = self.copy()
+        index = backup / "INDEX.txt"
+        index.write_text("".join(row for row in index.read_text().splitlines(True)
+                                 if not row.startswith("0002.txt ")))
+        recovered = self.recover(backup, 1)
+        self.assertEqual((recovered / "0003.txt").read_text(), "c.log")
+        self.assertFalse((recovered / "0002.txt").exists())
+
     def test_empty(self):
         self.copy(1)
         (self.src / "summary.md").touch()

@@ -208,6 +208,8 @@ nmapReconFlow -H 10.10.10.5 -t All --dry-run
 ## Troubleshooting
 
 If the program stopped unexpectedly, [save a private copy of existing results](RESULTS.md#save-a-copy-after-an-interruption) before reusing the folder.
+If you only have a backup, [recover intact files](RESULTS.md#recover-intact-files-from-a-backup)
+and open `RECOVERY.txt` to see which files were saved.
 
 | You see | Do this |
 |---------|---------|

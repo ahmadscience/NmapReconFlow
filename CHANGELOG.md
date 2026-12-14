@@ -35,6 +35,9 @@ This development version includes breaking changes. No release has been publishe
 
 
 ### Added
+- [Offline recovery](docs/RESULTS.md#recover-intact-files-from-a-backup)
+  saves files matching the backup index in a fresh private folder.
+  `RECOVERY.txt` lists saved files, warnings and available phase history.
 - Markdown summaries lead with step outcomes, distinguish prior results
   from fresh work and explain missing records and CVE references.
 - Compound port states such as `open|filtered` appear as `open or filtered`

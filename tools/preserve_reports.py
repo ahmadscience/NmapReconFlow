@@ -1,6 +1,8 @@
-"""Make a private, offline copy of text reports after an interruption."""
+"""Save, check or recover private text reports offline."""
 
 import argparse
+from contextlib import ExitStack
+import errno
 import hashlib
 import os
 import re
@@ -158,99 +160,157 @@ def preserve(source, parent):
     return copied, warnings
 
 
-def matches_index(directory, name, size, expected):
+def matches_index(directory, name, size, expected, destination=None):
     with open_regular(directory, name) as src:
         before = os.fstat(src.fileno())
         if before.st_size != size:
             return False
-        digest = hashlib.sha256()
-        remaining = size
-        while remaining:
-            chunk = src.read(min(remaining, 1024 * 1024))
-            if not chunk:
-                return False
-            remaining -= len(chunk)
-            digest.update(chunk)
-        after = os.fstat(src.fileno())
-        return (digest.hexdigest() == expected and after.st_size == size
-                and after.st_mtime_ns == before.st_mtime_ns)
+        with ExitStack() as stack:
+            dest = stack.enter_context(destination.open("xb")) if destination else None
+            digest = hashlib.sha256()
+            remaining = size
+            while remaining:
+                chunk = src.read(min(remaining, 1024 * 1024))
+                if not chunk:
+                    return False
+                if dest:
+                    dest.write(chunk)
+                digest.update(chunk)
+                remaining -= len(chunk)
+            after = os.fstat(src.fileno())
+            return (digest.hexdigest() == expected and after.st_size == size
+                    and after.st_mtime_ns == before.st_mtime_ns)
 
 
-def verify(folder):
+def recover_file(directory, name, size, expected, recovery):
+    # Hash the exact bytes being saved. Only publish a matching file.
+    temp = recovery / (name + ".partial") if recovery else None
+    try:
+        if not matches_index(directory, name, size, expected, temp):
+            return False
+        if temp:
+            temp.rename(recovery / name)
+        return True
+    finally:
+        if temp and temp.exists():
+            temp.unlink()
+
+
+def verify(folder, destination=None):
     """Check only numbered local copies. Never open original paths from the index."""
     directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
+    with ExitStack() as stack:
+        stack.callback(os.close, directory)
         names = set(os.listdir(directory))
         indexes = names & {"INDEX.txt", "INCOMPLETE.txt"}
         if len(indexes) != 1:
             raise ValueError("Choose a private copy folder with exactly one index file.")
         index_name = indexes.pop()
+        index = stack.enter_context(open_regular(directory, index_name))
+        recovery = notes = None
+        if destination is not None:
+            parent = destination.resolve(strict=True)
+            source = folder.resolve(strict=True)
+            if source == parent or source in parent.parents:
+                raise ValueError("Choose a destination outside the private copy folder.")
+            recovery = Path(tempfile.mkdtemp(prefix="recovered-reports-", dir=parent))
+            print("Recovered files folder", ascii(str(recovery)), flush=True)
+            notes = stack.enter_context((recovery / "RECOVERY.txt").open("x", encoding="utf-8"))
+            print("Only numbered files matching their saved fingerprints are included.",
+                  "Read as private text. A match cannot prove that the original work finished.",
+                  "If the final count is missing, recovery stopped early. Keep the backup.",
+                  sep="\n", file=notes, flush=True)
+
+        def report(*parts):
+            print(*parts)
+            if notes:
+                print(*parts, file=notes, flush=True)
+
         seen = set()
         matched = 0
         problems = index_name == "INCOMPLETE.txt"
         if problems:
-            print("The copy was interrupted or has warnings. Checking saved files.")
+            report("The copy was interrupted or has warnings. Checking saved files.")
         last = b""
-        with open_regular(directory, index_name) as index:
-            for line in iter(lambda: index.readline(65536), b""):
-                if not line.endswith(b"\n"):
-                    print("The index has a broken or oversized line. Check the original folder.")
-                    problems = True
-                    last = b""
-                    break
-                last = line
-                entry = re.match(rb"([0-9]{4,20}\.txt) \| ([0-9]{1,20}) \| ([0-9a-f]{64}) \| ", line)
-                if not entry:
-                    continue
-                name = entry[1].decode("ascii")
-                if name in seen or name != f"{len(seen) + 1:04}.txt":
-                    problems = True
-                    print("Unexpected file number in index.", name)
-                    continue
-                seen.add(name)
-                try:
-                    valid = matches_index(directory, name, int(entry[2]), entry[3].decode("ascii"))
-                except (OSError, ValueError):
-                    valid = False
-                if valid:
-                    matched += 1
-                else:
-                    print("Check", name, "(missing, changed or unsafe to read).")
-                    problems = True
+        for line in iter(lambda: index.readline(65536), b""):
+            if not line.endswith(b"\n"):
+                report("The index has a broken or oversized line. Check the original folder.")
+                problems = True
+                last = b""
+                break
+            last = line
+            entry = re.match(rb"([0-9]{4,20}\.txt) \| ([0-9]{1,20}) \| ([0-9a-f]{64}) \| ", line)
+            if not entry:
+                continue
+            name = entry[1].decode("ascii")
+            if name in seen:
+                problems = True
+                report("Repeated file number in index.", name)
+                continue
+            if name != f"{len(seen) + 1:04}.txt":
+                problems = True
+                report("Unexpected file number in index.", name)
+            seen.add(name)
+            try:
+                valid = recover_file(directory, name, int(entry[2]), entry[3].decode("ascii"), recovery)
+            except (OSError, ValueError) as error:
+                if isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT, errno.EROFS):
+                    raise
+                valid = False
+            if valid:
+                matched += 1
+                if notes:
+                    # Original names are untrusted display labels, never paths.
+                    label = ascii(line[entry.end():].rstrip().decode("utf-8", "replace"))[1:-1]
+                    print("Recovered", name, "from", label, file=notes, flush=True)
+                    if label.rstrip("'\"").endswith(".nmapReconFlow.state"):
+                        print(explain_progress(recovery / name, False), file=notes, flush=True)
+            else:
+                report("Check", name, "(missing, changed or unsafe to read).")
+                problems = True
         expected = f"{len(seen)} files copied. 0 warnings.\n".encode("ascii")
         if not seen or last != expected:
             problems = True
-            print("No complete, warning-free file count was found.")
+            report("No complete, warning-free file count was found.")
         for name in sorted(names - seen):
             if re.fullmatch(r"[0-9]+\.txt|.*\.partial", name, re.DOTALL):
                 problems = True
-                print("No verified index entry for", ascii(name))
-        print(f"Matching files: {matched} of {len(seen)}.")
+                report("No verified index entry for", ascii(name))
+        if notes:
+            report("Files recovered:", matched)
+            print("Open RECOVERY.txt in the new folder for details.")
+        report(f"Matching files: {matched} of {len(seen)}.")
         if problems:
-            print("Keep the originals. Review the index before relying on this copy.")
+            report("Keep the originals. Review the warnings before relying on this copy.")
             return 1
-        print("All copied files match the index. Original work may still be incomplete.")
+        report("All copied files match the index. Original work may still be incomplete.")
         return 0
-    finally:
-        os.close(directory)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("results", type=Path, help="Saved results folder or, with --verify, a private copy folder")
+    parser.add_argument("results", type=Path, help="Saved results folder or a private copy folder for --verify or --recover")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true",
                       help="Check a private copy folder against its index without writing files")
-    mode.add_argument("--destination", type=Path, default=Path.home(),
+    mode.add_argument("--recover", action="store_true",
+                      help="Save matching files from a private copy in a new folder")
+    parser.add_argument("--destination", type=Path,
                         help="Existing parent folder for the private copy (default is your home folder)")
     args = parser.parse_args()
+    if args.verify and args.destination:
+        parser.error("--verify is read-only. Omit --destination.")
     os.umask(0o077)
     try:
         if args.verify:
             return verify(args.results)
-        copied, warnings = preserve(args.results, args.destination)
+        parent = args.destination or Path.home()
+        if args.recover:
+            return verify(args.results, parent)
+        copied, warnings = preserve(args.results, parent)
     except (OSError, ValueError, RuntimeError) as error:
-        print("Verification stopped." if args.verify else "Copy stopped.", ascii(str(error)), file=sys.stderr)
+        action = "Verification" if args.verify else "Recovery" if args.recover else "Copy"
+        print(action, "stopped.", ascii(str(error)), file=sys.stderr)
         return 2
     print(f"Files copied: {copied}.")
     if warnings:

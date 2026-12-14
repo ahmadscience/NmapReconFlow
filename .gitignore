@@ -23,4 +23,5 @@ nmapReconFlow_*.txt
 *.gnmap
 !tests/fixtures/*.nmap
 private-reports-*/
+recovered-reports-*/
 __pycache__/

@@ -12,7 +12,9 @@ Already have a checkout? Try `sh nmapReconFlow.sh --sample` for a short
 offline lesson. It works with the shell included in macOS, without Nmap.
 
 **Interrupted run?** [Preserve saved text files](docs/RESULTS.md#save-a-copy-after-an-interruption) before reusing the folder.
-[Check your copy](docs/RESULTS.md#check-a-saved-copy) before relying on it.
+[Check your copy](docs/RESULTS.md#check-a-saved-copy) or
+[recover intact files](docs/RESULTS.md#recover-intact-files-from-a-backup)
+from a damaged backup.
 
 [Getting started](docs/GETTING_STARTED.md) · [Reading saved results](docs/RESULTS.md) ·
 [Protecting private data](SECURITY.md) · [Planned features](ROADMAP.md) · [Contributing](CONTRIBUTING.md)

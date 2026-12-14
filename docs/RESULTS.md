@@ -78,6 +78,42 @@ is trustworthy. An incomplete backup can contain matching files. Exit codes
 are 0 for a matching copy, 1 for warnings or mismatches and 2 when the
 check cannot run.
 
+## Recover intact files from a backup
+
+Use this when your private copy is damaged, the original folder is gone,
+or you want to separate intact files from questionable ones. You need
+the numbered files and either `INDEX.txt` or `INCOMPLETE.txt` in the same
+folder. Keep the backup as it is. You can skip the separate verification
+step because recovery checks each file as it copies it.
+
+1. Open a terminal in the project checkout.
+2. Replace the quoted path below with the **private copy folder**.
+
+   ```sh
+   python3 -I tools/preserve_reports.py --recover "/path/to/private-reports-example"
+   ```
+
+3. Open the new `recovered-reports-` folder shown in the terminal. It is
+   in your home folder by default. Read **RECOVERY.txt** first.
+
+For example, if the terminal says **Files recovered: 2** and **Matching
+files: 2 of 3**, two files matched their saved fingerprints. Look for a
+line like `Check 0002.txt` to identify the third. Compare that number with
+the backup index to find its original name. Missing, changed or unsafe files
+are left out. A gap in the numbers is expected. If recovery stops early,
+keep the backup and retry in a fresh folder. Each attempt creates a new one.
+
+The notes also explain saved phase records where available. A recovered file
+can still describe unfinished work. Even an intact copy cannot reconstruct
+unwritten data or establish that the index came from a trusted source.
+Recovery does not run commands, follow paths from the index or restart a
+job. Treat the files as private text.
+
+Exit code 0 means every indexed file matched and there were no warnings.
+Code 1 means you should review the notes, even if some files were saved.
+Code 2 means the operation could not finish. Check the folder you selected,
+its permissions and the free space on your disk.
+
 ## `--explore <dir> [view] [args]`
 
 With no view and a terminal, it prints the summary and opens a menu:
