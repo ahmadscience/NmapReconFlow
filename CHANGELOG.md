@@ -23,6 +23,10 @@ This development version includes breaking changes. No release has been publishe
 - [Platform notes](docs/PLATFORMS.md) cover macOS, Debian, Kali and Ubuntu.
 
 ### Safety and compatibility
+- Campaign reports distinguish **Unknown** from zero. In the YAML header,
+  unavailable counts are now `null`. Consumers should allow missing values.
+  Individual report headers now include port states. Only explicit
+  `open` rows count toward the campaign total.
 - Use `--wizard` alone. Mixed options now stop before prompting so the wizard cannot discard safety flags.
 - Local configs now require explicit selection with `-c ./nmapReconFlow.conf`.
   Settings use literal values. Invalid settings and missing explicit files stop

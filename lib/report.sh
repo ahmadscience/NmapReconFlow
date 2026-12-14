@@ -334,6 +334,7 @@ generate_report() {
             IFS='|' read -r port proto state service ver source <<< "$line"
             echo "  - port: ${port}"
             echo "    proto: $(yaml_escape "${proto}")"
+            echo "    state: $(yaml_escape "${state}")"
             echo "    service: $(yaml_escape "${service}")"
             echo "    version: $(yaml_escape "${ver}")"
             echo "    discovered_in: ${source}"

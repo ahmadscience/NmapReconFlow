@@ -69,12 +69,30 @@ _campaign_add_target() {
     _campaign_targets+=("${entry}")
 }
 
-# Count YAML list entries in a target summary (0 when absent).
-_summary_count() {
-    local pattern="$1" file="$2" n
-    [ -f "${file}" ] || { echo 0; return; }
-    n="$(grep -c "${pattern}" "${file}" 2>/dev/null)"
-    echo "${n:-0}"
+# Read only this project's complete YAML header. Older reports did not
+# include a state per port, so their open count cannot be established.
+_summary_counts() {
+    local file="$1" counts
+    if [[ -f "$file" && ! -L "$file" ]] && counts="$(awk '
+        NR == 1 { if ($0 != "---") exit 1; next }
+        /^---$/ {
+            if (!ports || !refs) exit 1
+            print (rows == states ? opened + 0 : "null"), ids + 0
+            complete = 1
+            exit
+        }
+        /^ports:$/ { ports = 1; section = "ports"; next }
+        /^vulnerabilities:( \[\])?$/ { refs = 1; section = "refs"; next }
+        /^[^ ]/ { section = "" }
+        section == "ports" && /^  - port: / { rows++; next }
+        section == "ports" && /^    state: / { states++; if ($2 == "\"open\"") opened++ }
+        section == "refs" && /^  - id: / { ids++ }
+        END { if (!complete) exit 1 }
+    ' "$file" 2>/dev/null)"; then
+        printf '%s\n' "$counts"
+    else
+        echo "null null"
+    fi
 }
 
 run_campaign() {
@@ -231,6 +249,8 @@ _campaign_generate_summary() {
 
     read -ra _targets <<< "$targets_str"
     local summary_file="${campaign_dir}/campaign_summary.md"
+    local -A saved_counts=()
+    local target port_count vuln_count
 
     {
         echo "---"
@@ -248,10 +268,8 @@ _campaign_generate_summary() {
             echo "    status: ${status}"
             echo "    duration_seconds: ${dur}"
 
-            local target_summary="${campaign_dir}/${target}/summary.md"
-            local port_count vuln_count
-            port_count="$(_summary_count '^ *- port:' "$target_summary")"
-            vuln_count="$(_summary_count '^ *- id:' "$target_summary")"
+            saved_counts[$target]="$(_summary_counts "${campaign_dir}/${target}/summary.md")"
+            read -r port_count vuln_count <<< "${saved_counts[$target]}"
             echo "    open_ports: ${port_count}"
             echo "    vulnerabilities: ${vuln_count}"
         done
@@ -267,7 +285,13 @@ _campaign_generate_summary() {
 
         echo "## Results"
         echo ""
-        echo "| Target | Status | Duration | Open Ports | Vulns |"
+        echo "The status describes the overall job. A job marked **done** can still have failed or skipped steps."
+        echo "Read **What finished?** in each summary.md for details."
+        echo
+        echo "**Unknown** means the saved report is missing, incomplete or lacks the required fields."
+        echo "**0** means no matching entries were recorded. A CVE reference alone cannot prove a vulnerability."
+        echo
+        echo "| Target | Job status | Duration | Recorded open ports | CVE references |"
         echo "|--------|--------|----------|------------|-------|"
 
         for target in "${_targets[@]}"; do
@@ -276,10 +300,9 @@ _campaign_generate_summary() {
             if [ -n "${_start[$target]:-}" ] && [ -n "${_end[$target]:-}" ]; then
                 dur="$(format_duration $((_end[$target] - _start[$target])))"
             fi
-            local target_summary="${campaign_dir}/${target}/summary.md"
-            local port_count vuln_count
-            port_count="$(_summary_count '^ *- port:' "$target_summary")"
-            vuln_count="$(_summary_count '^ *- id:' "$target_summary")"
+            read -r port_count vuln_count <<< "${saved_counts[$target]}"
+            [[ "$port_count" != null ]] || port_count="Unknown"
+            [[ "$vuln_count" != null ]] || vuln_count="Unknown"
             echo "| ${target} | ${status} | ${dur} | ${port_count} | ${vuln_count} |"
         done
         echo ""

@@ -71,6 +71,22 @@ rows and you get **1,000 TCP ports**. The report says nothing about ports
 outside that set. The final line counts hosts, so “1 host up” is consistent
 with three open ports.
 
+## Why does a campaign say “Unknown” or “0”?
+
+In `campaign_summary.md`, each row describes an overall job. **Done** means
+the job ended successfully. Open the individual `summary.md` to see if a
+step failed or was skipped.
+
+| Report value | Meaning |
+| --- | --- |
+| Unknown | The individual report is missing, its header is incomplete, or the required information is absent. |
+| 0 | A readable report recorded no matching entries. This says nothing about checks that never finished. |
+| 1 recorded open port | One row explicitly said `open`. An uncertain state such as `open or filtered` is excluded from this count. |
+| 1 CVE reference | One CVE identifier was listed. Whether the issue applies still needs review. |
+
+Older summaries can show an unknown open count because their headers did
+not include port states. Keep the original files for context.
+
 ## What should I share if I need help?
 
 Use a fictional example like this one. Omit real names, addresses, URLs,
