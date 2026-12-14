@@ -121,6 +121,78 @@ class OfflineCopy(unittest.TestCase):
         (self.src / "summary.md").write_text("partial")
         self.assertIn("Progress unknown", (self.copy() / "INDEX.txt").read_text())
 
+    def verify(self, folder, status):
+        result = subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), "--verify", str(folder)],
+            capture_output=True, text=True, cwd=self.root, timeout=10,
+        )
+        self.assertEqual(result.returncode, status, result.stderr + result.stdout)
+        return result.stdout
+
+    def test_verify_read_only_without_source(self):
+        report = self.src / "summary.md"
+        report.write_text("private")
+        folder = self.copy()
+        report.unlink()
+        self.src.rmdir()
+        before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}
+        self.assertIn("1 of 1", self.verify(folder, 0))
+        after = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}
+        self.assertEqual(before, after)
+
+    def test_verify_same_length_change_and_missing_file(self):
+        (self.src / "summary.md").write_text("abc")
+        folder = self.copy()
+        file = folder / "0001.txt"
+        file.write_text("xyz")
+        self.assertIn("Check 0001.txt", self.verify(folder, 1))
+        file.unlink()
+        self.assertIn("0 of 1", self.verify(folder, 1))
+
+    def test_verify_rejects_links_and_pipes(self):
+        report = self.src / "summary.md"
+        report.write_text("private")
+        folder = self.copy()
+        file = folder / "0001.txt"
+        file.unlink()
+        file.symlink_to(report)
+        self.assertIn("0 of 1", self.verify(folder, 1))
+        file.unlink()
+        os.mkfifo(file)
+        self.assertIn("0 of 1", self.verify(folder, 1))
+        index = folder / "INDEX.txt"
+        index.unlink()
+        index.symlink_to(report)
+        self.verify(folder, 2)
+
+    def test_verify_partial_copy_and_bad_index(self):
+        (self.src / "saved.log").write_text("kept")
+        folder = self.copy()
+        index = folder / "INDEX.txt"
+        index.write_text(index.read_text().rsplit("1 files copied.", 1)[0])
+        index.rename(folder / "INCOMPLETE.txt")
+        (folder / "0002.partial").write_text("unfinished")
+        message = self.verify(folder, 1)
+        self.assertIn("1 of 1", message)
+        self.assertIn("0002.partial", message)
+        index.touch()
+        self.verify(folder, 2)
+        self.verify(self.src, 2)
+
+    def test_verify_unexpected_file_numbers(self):
+        (self.src / "saved.log").write_text("kept")
+        folder = self.copy()
+        index = folder / "INDEX.txt"
+        index.write_text(index.read_text().replace("0001.txt", "../0001.txt"))
+        self.assertIn("No verified index entry", self.verify(folder, 1))
+
+    def test_verify_oversized_index_record(self):
+        (self.src / "saved.log").write_text("kept")
+        folder = self.copy()
+        index = folder / "INDEX.txt"
+        index.write_bytes(b"x" * 65536 + b"\n" + index.read_bytes())
+        self.assertIn("oversized", self.verify(folder, 1))
+
     def test_empty(self):
         self.copy(1)
         (self.src / "summary.md").touch()

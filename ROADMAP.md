@@ -18,8 +18,8 @@ development version and the changes that affect existing users.
 ## If a run stops today
 
 Keep the original folder. [Save a private copy of existing text files](docs/RESULTS.md#save-a-copy-after-an-interruption)
-before reusing it. The copy helper cannot recover data that was never
-written. A complete copy can still contain an incomplete report.
+before reusing it. You can [check a saved copy](docs/RESULTS.md#check-a-saved-copy) even if the original is missing.
+The helper cannot recover data that was never written. A complete copy can still contain an incomplete report.
 
 ## Give feedback
 

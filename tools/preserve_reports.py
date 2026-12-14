@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import stat
 import sys
@@ -23,13 +24,20 @@ def is_report(path):
     )
 
 
-def copy_text(directory, name, output):
+def open_regular(directory, name):
     # Open relative to the walked directory. Never follow file links or wait on pipes.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as src:
+    src = os.fdopen(os.open(name, flags, dir_fd=directory), "rb")
+    info = os.fstat(src.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        src.close()
+        raise ValueError("expected a regular file with only one hard link")
+    return src
+
+
+def copy_text(directory, name, output):
+    with open_regular(directory, name) as src:
         before = os.fstat(src.fileno())
-        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
-            raise ValueError("expected a regular file with only one hard link")
         digest = hashlib.sha256()
         remaining = before.st_size
         with output.open("xb") as dest:
@@ -150,19 +158,101 @@ def preserve(source, parent):
     return copied, warnings
 
 
+def matches_index(directory, name, size, expected):
+    with open_regular(directory, name) as src:
+        before = os.fstat(src.fileno())
+        if before.st_size != size:
+            return False
+        digest = hashlib.sha256()
+        remaining = size
+        while remaining:
+            chunk = src.read(min(remaining, 1024 * 1024))
+            if not chunk:
+                return False
+            remaining -= len(chunk)
+            digest.update(chunk)
+        after = os.fstat(src.fileno())
+        return (digest.hexdigest() == expected and after.st_size == size
+                and after.st_mtime_ns == before.st_mtime_ns)
+
+
+def verify(folder):
+    """Check only numbered local copies. Never open original paths from the index."""
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        names = set(os.listdir(directory))
+        indexes = names & {"INDEX.txt", "INCOMPLETE.txt"}
+        if len(indexes) != 1:
+            raise ValueError("Choose a private copy folder with exactly one index file.")
+        index_name = indexes.pop()
+        seen = set()
+        matched = 0
+        problems = index_name == "INCOMPLETE.txt"
+        if problems:
+            print("The copy was interrupted or has warnings. Checking saved files.")
+        last = b""
+        with open_regular(directory, index_name) as index:
+            for line in iter(lambda: index.readline(65536), b""):
+                if not line.endswith(b"\n"):
+                    print("The index has a broken or oversized line. Check the original folder.")
+                    problems = True
+                    last = b""
+                    break
+                last = line
+                entry = re.match(rb"([0-9]{4,20}\.txt) \| ([0-9]{1,20}) \| ([0-9a-f]{64}) \| ", line)
+                if not entry:
+                    continue
+                name = entry[1].decode("ascii")
+                if name in seen or name != f"{len(seen) + 1:04}.txt":
+                    problems = True
+                    print("Unexpected file number in index.", name)
+                    continue
+                seen.add(name)
+                try:
+                    valid = matches_index(directory, name, int(entry[2]), entry[3].decode("ascii"))
+                except (OSError, ValueError):
+                    valid = False
+                if valid:
+                    matched += 1
+                else:
+                    print("Check", name, "(missing, changed or unsafe to read).")
+                    problems = True
+        expected = f"{len(seen)} files copied. 0 warnings.\n".encode("ascii")
+        if not seen or last != expected:
+            problems = True
+            print("No complete, warning-free file count was found.")
+        for name in sorted(names - seen):
+            if re.fullmatch(r"[0-9]+\.txt|.*\.partial", name, re.DOTALL):
+                problems = True
+                print("No verified index entry for", ascii(name))
+        print(f"Matching files: {matched} of {len(seen)}.")
+        if problems:
+            print("Keep the originals. Review the index before relying on this copy.")
+            return 1
+        print("All copied files match the index. Original work may still be incomplete.")
+        return 0
+    finally:
+        os.close(directory)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("results", type=Path, help="Folder containing saved results")
-    parser.add_argument("--destination", type=Path, default=Path.home(),
+    parser.add_argument("results", type=Path, help="Saved results folder or, with --verify, a private copy folder")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify", action="store_true",
+                      help="Check a private copy folder against its index without writing files")
+    mode.add_argument("--destination", type=Path, default=Path.home(),
                         help="Existing parent folder for the private copy (default is your home folder)")
     args = parser.parse_args()
     os.umask(0o077)
     try:
+        if args.verify:
+            return verify(args.results)
         copied, warnings = preserve(args.results, args.destination)
     except (OSError, ValueError, RuntimeError) as error:
-        print("Copy stopped.", ascii(str(error)), file=sys.stderr)
+        print("Verification stopped." if args.verify else "Copy stopped.", ascii(str(error)), file=sys.stderr)
         return 2
-    print(f"{copied} files copied.")
+    print(f"Files copied: {copied}.")
     if warnings:
         print("Open INCOMPLETE.txt for warnings. Keep the original folder.")
         return 1

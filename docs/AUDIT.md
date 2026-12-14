@@ -78,8 +78,9 @@ were not measured.
 
 The [offline copy helper](RESULTS.md#save-a-copy-after-an-interruption)
 preserves recognized files already on disk, including partial text. The
-index records the original paths, byte counts and SHA-256 digests. Six
-offline tests cover recovery and error handling. The [roadmap](../ROADMAP.md)
+index records the original paths, byte counts and SHA-256 digests. The
+[offline checker](RESULTS.md#check-a-saved-copy) compares files to this index.
+Offline tests cover recovery, integrity checks and error handling. The [roadmap](../ROADMAP.md)
 separates future features from existing phase completion records.
 
 ## Local verification

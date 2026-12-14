@@ -35,6 +35,9 @@ This development version includes breaking changes. No release has been publishe
 
 
 ### Added
+- [Check a saved copy](docs/RESULTS.md#check-a-saved-copy) with `--verify`.
+  The check reads the private folder offline and identifies missing,
+  changed and unindexed files without needing the originals.
 - The offline index explains the latest readable status of each recorded
   phase. It flags incomplete entries and distinguishes skipped work from
   errors and timeouts.

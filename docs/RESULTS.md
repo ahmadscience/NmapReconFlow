@@ -52,6 +52,32 @@ that the selected files were copied. It cannot recover unwritten data,
 continue a job or guarantee a consistent snapshot while files are changing.
 Open the copies as private text. Never execute their contents.
 
+## Check a saved copy
+
+If you moved a backup or the copy stopped early, you can check the files
+without the original folder. Open a terminal in the project checkout.
+Replace the quoted path below with the **private copy folder** that contains
+`INDEX.txt` or `INCOMPLETE.txt`.
+
+```sh
+python3 -I tools/preserve_reports.py --verify "/path/to/private-reports-example"
+```
+
+The check reads the numbered files without changing them. Each file is
+compared with the size and fingerprint recorded when it was copied.
+
+| Message | What to do |
+| --- | --- |
+| All copied files match the index | The bytes match. Read the saved phase history to see whether work was unfinished. |
+| Check 0001.txt | Find that number in the index. Keep your original folder and make a separate copy if possible. |
+| No verified index entry | A file was left out of the index or copying stopped midway. Keep it separate from verified files. |
+| Verification stopped | Select the private copy folder itself. Keep its original index and avoid links. |
+
+A match cannot prove the original work finished or that the index itself
+is trustworthy. An incomplete backup can contain matching files. Exit codes
+are 0 for a matching copy, 1 for warnings or mismatches and 2 when the
+check cannot run.
+
 ## `--explore <dir> [view] [args]`
 
 With no view and a terminal, it prints the summary and opens a menu:
