@@ -78,9 +78,35 @@ _recover_good_results_text() (
         '1797209351|2026-12-14T10:00:03Z|run|end|state=finished'
     printf 'Port=done\n' > "${tmp}/good/.nmapReconFlow.state"
     printf '# Nmap done at now\n' > "${tmp}/good/nmap/Port_10.0.0.1.nmap"
+    case "${1:-}" in
+        restarted)
+            echo '1797209352|2026-12-14T10:00:04Z|run|start|type=Full' >> "${tmp}/good/.nmapReconFlow.events" ;;
+        archived)
+            echo truncated > "${tmp}/good/nmap/Port_testhost.nmap.partial.123"
+            echo truncated > "${tmp}/good/nmap/Port_testhost.xml.partial.123" ;;
+        malformed)
+            echo '1797209352|2026-12-14T10:00:04Z|||' >> "${tmp}/good/.nmapReconFlow.events" ;;
+    esac
     recover_results "${tmp}"
 )
 assert_match 'every recorded step finished' "$(_recover_good_results_text)" "recover: complete case wording"
+
+_recover_restart="$(_recover_good_results_text restarted)"
+assert_eq 1 "$?" "recover: a prior end cannot complete a new run"
+assert_match 'did not record a normal end' "$_recover_restart" "recover: latest interruption is visible"
+assert_match ' -t Full ' "$_recover_restart" "recover: latest run supplies the type"
+
+_recover_archived="$(_recover_good_results_text archived)"
+assert_eq 1 "$?" "recover: archived partial output needs attention"
+assert_match 'Partial nmap files: 2' "$_recover_archived" "recover: archived text and XML are checked"
+
+_recover_malformed="$(_recover_good_results_text malformed 2>&1)"
+assert_eq 1 "$?" "recover: malformed event makes completion uncertain"
+assert_match 'malformed' "$_recover_malformed" "recover: warns about invalid records"
+assert_match 'Last saved progress: 2026-12-14T10:00:03Z' "$_recover_malformed" "recover: retains last valid time"
+assert_match 'Port +Discovery +finished' "$_recover_malformed" "recover: keeps valid outcomes"
+assert_match 'Result: unfinished or uncertain' "$_recover_malformed" "recover: finishes report despite missing phase"
+
 _recover_complete_rc() (
     local tmp
     tmp="$(mktemp -d)" || exit 1

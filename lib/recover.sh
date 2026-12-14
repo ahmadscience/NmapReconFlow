@@ -15,6 +15,7 @@ REC_RUN_STARTED=false
 REC_RUN_FINISHED=false
 REC_RUN_TYPE=""
 REC_HAS_EVENTS=false
+REC_MALFORMED=false
 
 _recover_known_phases() {
     printf '%s\n' Network Port Script Full Service UDP UDP_Service Vulns Recon
@@ -38,20 +39,22 @@ _recover_read_events() {
     REC_RUN_STARTED=false
     REC_RUN_FINISHED=false
     REC_RUN_TYPE=""
+    REC_MALFORMED=false
     REC_HAS_EVENTS=true
     [ -f "$file" ] || { REC_HAS_EVENTS=false; return 1; }
     while IFS='|' read -r epoch iso phase event detail; do
-        [ -n "$epoch" ] || continue
-        [[ "$epoch" =~ ^[0-9]+$ ]] || continue
-        [ -n "$iso" ] || continue
+        if [[ ! "$epoch" =~ ^[0-9]+$ || -z "$iso" || -z "$phase" || -z "$event" ]]; then
+            REC_MALFORMED=true
+            continue
+        fi
         REC_LAST_ISO="$iso"
         if [ "$phase" = "run" ]; then
             case "$event" in
                 start)
                     REC_RUN_STARTED=true
-                    if [ -z "$REC_RUN_TYPE" ]; then
-                        REC_RUN_TYPE="$(_recover_extract_field "$detail" type)"
-                    fi ;;
+                    # Keep saved phase outcomes, but completion belongs to this run.
+                    REC_RUN_FINISHED=false
+                    REC_RUN_TYPE="$(_recover_extract_field "$detail" type)" ;;
                 end) REC_RUN_FINISHED=true ;;
             esac
             continue
@@ -116,17 +119,6 @@ _recover_outcome() {
     esac
 }
 
-_recover_file_state() {
-    local file="$1"
-    case "$file" in
-        *.nmap)
-            if grep -q 'Nmap done at' "$file" 2>/dev/null; then printf 'complete'; else printf 'partial or unfinished'; fi ;;
-        *.xml)
-            if grep -q '</nmaprun>' "$file" 2>/dev/null; then printf 'complete'; else printf 'partial or unfinished'; fi ;;
-        *) printf 'saved' ;;
-    esac
-}
-
 # Print saved files and count partial ones. Sets REC_PARTIAL_COUNT.
 _recover_files() {
     local dir="$1" file state shown=0 total=0
@@ -141,7 +133,7 @@ _recover_files() {
     fi
     for file in "${files[@]}"; do
         total=$((total + 1))
-        state="$(_recover_file_state "$file")"
+        state="$(_progress_file_state "$file")"
         [ "$state" = "partial or unfinished" ] && REC_PARTIAL_COUNT=$((REC_PARTIAL_COUNT + 1))
         shown=$((shown + 1))
         if [ "$shown" -le 12 ]; then
@@ -191,6 +183,10 @@ recover_one() {
 
     printf '\nRecovery report: %s\n' "$host"
     printf 'Folder: %s\n' "$dir"
+    if ${REC_MALFORMED}; then
+        printf 'Warning: skipped malformed event records. Progress may be incomplete.\n'
+        attention=1
+    fi
     if [ -n "${REC_LAST_ISO}" ]; then
         printf 'Last saved progress: %s\n' "${REC_LAST_ISO}"
     else
