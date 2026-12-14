@@ -69,8 +69,14 @@ set_defaults
 # Discover and source all test files
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _test_files=()
-for _tf in "${TEST_DIR}"/test_*.sh; do
-    [ -f "$_tf" ] || continue
+case "${1:-}" in
+    --offline-reports)
+        _candidates=("${TEST_DIR}"/test_{progress,recover,report,campaign_report,offline_views}.sh) ;;
+    "") _candidates=("${TEST_DIR}"/test_*.sh) ;;
+    *) printf 'Usage: bash tests/run_tests.sh [--offline-reports]\n' >&2; exit 2 ;;
+esac
+for _tf in "${_candidates[@]}"; do
+    [ -f "$_tf" ] || { printf "Bail out! Missing %s\n" "$_tf"; exit 1; }
     _test_files+=("$_tf")
 done
 

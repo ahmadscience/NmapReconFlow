@@ -1,27 +1,68 @@
 # Roadmap QA for 3.0.0-dev
 
-Reviewed on 2026-12-14 at `f0166eb`, verified against GitHub master. The
-pre-merge roadmap listed six items. All six have implementation changes.
-Three recovery defects found in that commit are fixed in this revision.
+**14 December 2026 · Offline checks passed. Runtime verification remains open.**
 
-| Original item | Evidence in the merge | Verification in this review |
+The baseline is `087a333` plus the offline test changes described here. The run
+used a temporary checkout on macOS arm64 with Bash 5.3.20 and Python 3.15.0.
+All 134 Bash assertions and 22 Python tests passed. Bash syntax checks passed
+for the main script, libraries and test scripts. ShellCheck found no errors
+in the two changed test scripts.
+
+## What the tests establish
+
+| Feature | Verified with synthetic data | Still unverified in this review |
 | --- | --- | --- |
-| Mixed host lists | lib/targets.sh | Implementation present. Input handling untested. |
-| Discovery and service identification | lib/scans.sh and lib/report.sh | Fixture reports separate the stages and distinguish confirmed and uncertain results. Execution order untested. |
-| Save progress | lib/progress.sh | Snapshot, event, state and partial file checks passed. |
-| Crash recovery | lib/recover.sh | All three regression cases passed after the fixes. |
-| Pause and continue | lib/control.sh and lib/timeout.sh | Implementation present. Terminal behavior untested. |
-| Speed changes | lib/control.sh and lib/progress.sh | Implementation present. Live behavior untested. The roadmap limits changes to the next step. |
+| Flexible lists | Mixed commas, spaces, tabs, comments, CRLF and a final line without a newline split correctly. A separate preview fixture shows counts and a rejection reason. | End-to-end input validation, deduplication and exclusion logic. Preview counts were supplied by the fixture. |
+| Discovery and identification | The dashboard groups discovery first even with reversed input. Markdown and HTML distinguish confirmed and uncertain observations and explain missing evidence. | Execution order and selection of work by the scanner. |
+| Pause and continue | Mock events change the saved snapshot from paused to running. The dashboard displays both states and leaves pending work incomplete. | Keyboard handling, process suspension and elapsed time during a pause. |
+| Speed changes | Two dashboard fixtures show distinct labels and rates. Saved events preserve old and new values in YAML and Markdown. | Live input and when the change takes effect. |
+| Saved progress | Snapshot, event, state and partial file checks passed. | Recovery of data that was never saved is outside the feature's scope. |
+| Crash recovery | All three regression cases below passed, including ten assertions introduced in `087a333`. | No live process was interrupted. |
 
-In a temporary archive with the fixes and regression tests applied, the Bash runner was restricted to
-test_progress.sh, test_recover.sh, test_report.sh and test_campaign_report.sh.
-All 125 assertions passed, including 10 new regression assertions. All 22 tests in tests/test_preserve_reports.py
-passed. Bash syntax checks passed for the main script, library and test
-shell files. No live scans or full end-to-end runs were performed.
+The 134 assertions include nine new checks in `tests/test_offline_views.sh`.
+The other 125 come from the progress, recovery, report and campaign report
+suites. The Python tests cover offline report preservation. No live scans,
+mock scanner executions or interactive terminal sessions ran in this review.
+These results cover one platform and do not establish release readiness.
 
-The CLI also returned 1 and printed an uncertainty summary for each original
-fixture. It identified the latest interruption, counted the archived partial
-file and warned about the malformed record while retaining valid outcomes.
+## Start here or resume after an interruption
+
+From the repository root, check the branch and local changes before editing.
+Use Bash 4.3 or newer and Python 3. On macOS, check the Bash version because
+the system shell may be older. The offline checks need no scanner or elevated
+privileges.
+
+```bash
+git status --short --branch
+git log -1 --oneline
+bash --version
+python3 --version
+bash tests/run_tests.sh --offline-reports
+python3 -I tests/test_preserve_reports.py
+```
+
+Each test command should exit 0. At this revision the Bash summary reads
+`Tests: 134   Pass: 134   Fail: 0` and Python reports `Ran 22 tests` and `OK`.
+If interrupted, rerun both commands from the root. The tests create their
+own temporary fixtures. Leave existing result directories untouched.
+
+If a test fails, find the first `not ok` line and the preceding `# Running`
+line in the Bash output, or the failing case in the Python traceback.
+Record the commit, local changes, OS, tool versions and failing assertion
+in the handoff. Share only synthetic examples. For an interrupted real job,
+see [saving a private copy](RESULTS.md#save-a-copy-after-an-interruption).
+
+The next review should keep the runtime questions above open until there
+is independent evidence for each. Record the platform, revision, scope and
+outcome alongside any new results. See [contributor guidance](../CONTRIBUTING.md)
+for the project layout and CI requirements.
+
+## Recovery regression history
+
+The original CLI checks returned 1 for each corrected fixture and printed
+an uncertainty summary. They identified the latest interruption, counted
+the archived partial file and warned about the malformed record while
+retaining valid outcomes.
 
 ## Reproducing the original failures at `f0166eb`
 

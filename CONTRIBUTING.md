@@ -4,6 +4,10 @@ NmapReconFlow is a **bash 4.3+** tool (not POSIX `sh`) that must keep working on
 **macOS, Kali, Debian and Ubuntu**. Pull requests are welcome; CI must be green on
 all four platforms before merge.
 
+For a first contribution or a handoff after interrupted work, start with the
+[offline QA checklist and coverage gaps](docs/QA-3.0.0-dev.md#start-here-or-resume-after-an-interruption).
+It includes the tested revision, expected results and how to record a failure.
+
 ## Project layout
 
 ```
@@ -12,6 +16,10 @@ lib/config.sh           Platform/distro detection, config + defaults, profiles, 
 lib/timeout.sh          run_with_timeout(), _spawn_group(), signal handling
 lib/ui.sh               Colors, dashboard, nmap progress bar, logging, notifications
 lib/utils.sh            Target validation (IPv4/IPv6/hostname/CIDR), exclusions, ports
+lib/targets.sh          List input and preview
+lib/progress.sh         Saved snapshots and event history
+lib/recover.sh          Read-only recovery reports and resume preview
+lib/control.sh          Terminal control state
 lib/scans.sh            nmap scan phases
 lib/recon.sh            Review-only recommendations
 lib/report.sh           collect_scan_data(), summary.md / summary.json
@@ -29,6 +37,7 @@ docs/                   User documentation
 ## Running the tests
 
 ```bash
+bash tests/run_tests.sh --offline-reports  # synthetic views, progress, recovery and reports
 bash tests/run_tests.sh        # unit tests, no nmap needed
 python3 -I tests/test_preserve_reports.py  # isolated report copies
 bash tests/e2e.sh              # needs nmap + python3; scans 127.0.0.1:8000
