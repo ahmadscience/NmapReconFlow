@@ -160,5 +160,7 @@ run_wizard() {
     echo
     echo "(Next time you can type that command directly and skip the questions.)"
     echo
-    exec "${self}" "${args[@]}"
+    # Keep the shell that already passed the version check. The shebang can
+    # point at an older system bash when PATH differs.
+    exec "${BASH:-bash}" "${self}" "${args[@]}"
 }

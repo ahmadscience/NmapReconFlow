@@ -27,18 +27,22 @@ uses the same saved observations and step history as the Markdown report.
 ## Did the work finish?
 
 Start with **What finished?** in `summary.html` or below the technical header in `summary.md`.
-For example, a report might say **Steps finished in this run: 1 of 3**.
+For example, an `All` report might say **Steps finished in this run: 1 of 8**.
+The total depends on the scan type.
 
 | Step | Outcome | How to read it |
 | --- | --- | --- |
 | Port | Finished | This step recorded a successful end. |
 | Script | Time limit reached | Some details may be missing, even if a file exists. |
+| Service | Skipped | Its discovery step did not run, so there were no confirmed ports to identify. |
+| UDP_Service | Finished | It probed only the UDP ports that discovery recorded as exactly open. |
 | Recon | No outcome recorded | There is no evidence that this step finished. |
 
 **Failed** means a step returned an error. **Skipped** means the step did
 not run. **Previously completed** means a prior result was reused. Only steps
 that finished during this run count toward the total. A report can combine
-current and older files if a folder was reused.
+current and older files if a folder was reused. A step can be marked
+**Started, no finish recorded** after a stop, crash or power loss.
 
 If a summary is missing, [preserve the saved files](RESULTS.md#save-a-copy-after-an-interruption)
 before reusing the folder. A missing record tells you nothing about the state
@@ -71,6 +75,47 @@ computer's purpose and who should have access.
 **What about `open|filtered`?** The report shows this as **open or filtered**.
 The evidence could not distinguish those possibilities. Treat it as uncertain.
 
+## Discovery and service identification
+
+Discovery and identification are now separate stages, and the report groups
+steps this way:
+
+| Stage | Steps | What it establishes |
+| --- | --- | --- |
+| Discovery | Network, Port, Full, UDP | Which ports answered. |
+| Service identification | Script, Service, UDP_Service | What software answered on ports that are exactly `open`. |
+| Review | Vulns, Recon | CVE references and suggestions for a person to review. |
+
+Only a port whose state is exactly `open` is probed for a service. A port in
+any other state, including `open|filtered`, is reported as **uncertain** and is
+not probed. A Service step whose discovery did not run is marked **skipped**,
+not finished.
+
+The Markdown and HTML reports have a **Discovery and service identification**
+section with counts such as:
+
+- **Confirmed open ports:** rows whose recorded state is exactly `open`.
+- **Uncertain port states:** rows such as `open or filtered`.
+- **Service identified by a probe:** version or banner text was recorded.
+- **Name from the port number only (a guess):** nmap only mapped the number to
+  a usual service name (for example, 443 to `https`) with no version text.
+- **No service identification:** neither of the above was recorded.
+
+The port table adds two columns:
+
+| Column | Value | Meaning |
+| --- | --- | --- |
+| Observation | `confirmed` | The saved state is exactly `open`. |
+| Observation | `uncertain` | The state is anything else, including `open or filtered`. |
+| Service evidence | `probe` | Version or banner text is present. |
+| Service evidence | `port_table` | Only the conventional name for that port number is known. Treat it as a guess. |
+| Service evidence | `none` | No service name or version was recorded. |
+
+An unlisted port was **not checked**; it is not known to be closed. A port
+number's usual service name is a convention, not an observation about the
+software that answered. CSV and JSONL exports keep their existing columns for
+compatibility; the extra facts appear in Markdown, HTML, JSON and YAML reports.
+
 ## What does a CVE reference mean?
 
 A CVE is the public identifier for a reported software vulnerability.
@@ -88,8 +133,13 @@ cannot establish that a system is secure.
 
 The line above the table says `997 closed tcp ports`. Add the three open
 rows and you get **1,000 TCP ports**. The report says nothing about ports
-outside that set. The final line counts hosts, so “1 host up” is consistent
-with three open ports.
+outside that set: an unlisted port was not checked and is not known to be
+closed. The final line counts hosts, so “1 host up” is consistent with three
+open ports.
+
+For UDP, nmap often cannot tell whether a port is open or filtered. Those rows
+are shown as **open or filtered** and counted as uncertain. They are not probed
+for a service and are not counted as confirmed open.
 
 ## Why does a campaign say “Unknown” or “0”?
 

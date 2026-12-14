@@ -74,6 +74,47 @@ thead{display:table-header-group}
 CSS
 }
 
+_html_observation_label() {
+    case "$1" in
+        confirmed) printf 'Confirmed open' ;;
+        *)         printf 'Uncertain' ;;
+    esac
+}
+
+_html_service_label() {
+    case "$1" in
+        probe)      printf 'Probe response' ;;
+        port_table) printf 'Port number only (a guess)' ;;
+        *)          printf 'Not identified' ;;
+    esac
+}
+
+# Counts for the discovery and service-identification section.
+_html_stages() {
+    local line port proto state service ver source confirmed=0 uncertain=0
+    local probe=0 port_table=0 not_identified=0 ev sv
+    if [ "${#all_port_lines[@]}" -gt 0 ]; then
+        for line in "${all_port_lines[@]}"; do
+            IFS='|' read -r port proto state service ver source <<< "$line"
+            ev="$(state_evidence "${state}")"
+            sv="$(service_evidence "${service}" "${ver}")"
+            if [ "$ev" = "confirmed" ]; then confirmed=$((confirmed + 1)); else uncertain=$((uncertain + 1)); fi
+            case "$sv" in
+                probe)      probe=$((probe + 1)) ;;
+                port_table) port_table=$((port_table + 1)) ;;
+                *)          not_identified=$((not_identified + 1)) ;;
+            esac
+        done
+    fi
+    echo '<section id="stages"><h2>Discovery and service identification</h2>'
+    echo '<p>Discovery asks which ports answer. Service identification asks which software uses a port that discovery confirmed.</p>'
+    echo '<p>A step can finish without finding anything. That is different from a step that failed or did not run.</p>'
+    printf '<p class="note"><strong>Confirmed open ports: %d. Uncertain port states: %d.</strong></p>\n' "$confirmed" "$uncertain"
+    printf '<p class="note"><strong>Service identified by a probe: %d. Name from the port number only (a guess): %d. Not identified: %d.</strong></p>\n' "$probe" "$port_table" "$not_identified"
+    echo '<p>A port that is not listed was not checked during this run, or it did not answer. This is not the same as closed.</p>'
+    echo '<p>A service name without version text can come from the port number alone. Treat it as a guess until a probe confirms it.</p></section>'
+}
+
 _html_phases() {
     local phase status meaning elapsed badge tone summary description
     local total=${#SCAN_PHASES[@]} done_count=0 failed=0 timed_out=0
@@ -103,16 +144,7 @@ _html_phases() {
     echo '<table aria-label="Step outcomes"><thead><tr><th scope="col">Step</th><th scope="col">Outcome</th><th scope="col">What it means</th><th scope="col">Time</th></tr></thead><tbody>'
     for phase in "${SCAN_PHASES[@]}"; do
         report_phase_detail "$phase"
-        case "$phase" in
-            Port) description="Common ports" ;;
-            Script) description="Service details" ;;
-            Full) description="Wider port check" ;;
-            UDP) description="UDP ports" ;;
-            Vulns) description="Vulnerability references" ;;
-            Recon) description="Follow-up suggestions" ;;
-            Network) description="Network overview" ;;
-            *) description="" ;;
-        esac
+        description="$(phase_description "$phase")"
         tone=neutral
         case "$status" in
             done) badge=Finished; tone='done'
@@ -137,7 +169,7 @@ _html_observations() {
         cat <<'HTML'
 <p>A port is a numbered endpoint. <strong>Open</strong> means it was reachable at the time of observation. An open port alone does not establish a vulnerability.</p>
 <p><strong>Closed</strong> means no service accepted the connection then. <strong>Filtered</strong> or <strong>open or filtered</strong> means the available evidence was inconclusive.</p>
-<table aria-label="Recorded port states"><thead><tr><th scope="col">Port / protocol</th><th scope="col">State</th><th scope="col">Service</th><th scope="col">Version details</th><th scope="col">First recorded by</th></tr></thead><tbody>
+<table aria-label="Recorded port states"><thead><tr><th scope="col">Port / protocol</th><th scope="col">State</th><th scope="col">Service</th><th scope="col">Version details</th><th scope="col">First recorded by</th><th scope="col">Observation</th><th scope="col">Service evidence</th></tr></thead><tbody>
 HTML
         for line in "${all_port_lines[@]}"; do
             # Service banners may contain a pipe. The source is always the last field.
@@ -148,9 +180,12 @@ HTML
                 full_scan) source=Full ;; udp_scan) source=UDP ;;
                 *) source=Unknown ;;
             esac
-            _html_printf '<tr><th scope="row">%s/%s</th><td data-label="State">%s</td><td data-label="Service">%s</td><td data-label="Version">%s</td><td data-label="Source">%s</td></tr>' "$port" "$proto" "${state:-Unknown}" "${service:-Unknown}" "${ver:-Unknown}" "$source"
+            _html_printf '<tr><th scope="row">%s/%s</th><td data-label="State">%s</td><td data-label="Service">%s</td><td data-label="Version">%s</td><td data-label="Source">%s</td><td data-label="Observation">%s</td><td data-label="Service evidence">%s</td></tr>' \
+                "$port" "$proto" "${state:-Unknown}" "${service:-Unknown}" "${ver:-Unknown}" "$source" \
+                "$(_html_observation_label "$(state_evidence "${state}")")" \
+                "$(_html_service_label "$(service_evidence "${service}" "${ver}")")"
         done
-        echo '</tbody></table><p class="small">TCP and UDP are communication protocols. Service names and versions can be estimates. Unknown means the detail was unavailable.</p>'
+        echo '</tbody></table><p class="small">TCP and UDP are communication protocols. Service names and versions can be estimates. Unknown means the detail was unavailable. Evidence labels explain how strong the observation is.</p>'
     fi
     echo '</section><section id="references"><h2>What needs review?</h2>'
     echo '<p>A CVE is a public identifier for a reported software vulnerability. A reference alone does not prove this system is affected.</p>'
@@ -187,6 +222,7 @@ HTML
     echo '</header><nav aria-label="Report sections"><a href="#steps">Step outcomes</a><a href="#ports">Port results</a><a href="#references">CVE references</a></nav>'
     _html_phases
     echo '<p class="note">Saved files may include earlier runs. Missing information is unknown.</p>'
+    _html_stages
     _html_observations
     echo '<footer>Private report · Review before sharing<a href="#top">Back to top ↑</a></footer></main></body></html>'
 }

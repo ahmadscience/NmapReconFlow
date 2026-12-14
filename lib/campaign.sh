@@ -31,6 +31,15 @@ run_single_target() {
     PHASE_END=()
     PHASE_NOTE=()
     CHILD_PIDS=()
+    CONTROL_PIDS=()
+    CONTROL_ACTIVE=false
+    CONTROL_PAUSED=false
+    CONTROL_PAUSE_TOTAL=0
+    CONTROL_READER_PID=""
+    PROGRESS_LAST_EPOCH=""
+    PROGRESS_LAST_ISO=""
+    PROGRESS_RUN_STATE="running"
+    SINGLE_TARGET_RUN=false
     detect_dns_server
 
     # Per-target run log, like single-target mode.
@@ -39,34 +48,6 @@ run_single_target() {
     local tee_pid=$!
     wait "${tee_pid}" 2>/dev/null || true
     return ${rc}
-}
-
-# Append one target-file entry to the global campaign target list, applying
-# validation and EXCLUDE_FILE. CIDR entries are expanded via nmap -sL.
-_campaign_add_target() {
-    local entry="$1" ip
-    if is_cidr "${entry}"; then
-        if [ "${REMOTE:-false}" = "true" ]; then
-            log_warning "Skipping CIDR ${entry}: expansion needs nmap"
-            return 0
-        fi
-        while IFS= read -r ip; do
-            [ -z "${ip}" ] && continue
-            is_excluded "${ip}" && continue
-            _campaign_targets+=("${ip}")
-        done < <(expand_cidr "${entry}")
-        return 0
-    fi
-    if ! validate_host_safe "${entry}" || \
-       { ! is_ipv4 "${entry}" && ! is_ipv6 "${entry}" && ! is_hostname "${entry}"; }; then
-        log_warning "Skipping invalid target: ${entry}"
-        return 0
-    fi
-    if is_excluded "${entry}"; then
-        log_warning "Skipping excluded target: ${entry}"
-        return 0
-    fi
-    _campaign_targets+=("${entry}")
 }
 
 # Read only this project's complete YAML header. Older reports did not
@@ -98,37 +79,41 @@ _summary_counts() {
 run_campaign() {
     local targets_file="$1"
     local parallelism="${CAMPAIGN_PARALLEL:-1}"
-    local campaign_dir
+    local campaign_dir line confirm=false
     campaign_dir="${CAMPAIGN_ROOT:-.}/campaign_$(date +%Y%m%d_%H%M%S)"
     campaign_dir="${campaign_dir#./}"
 
-    if [ ! -f "$targets_file" ]; then
-        log_error "Targets file not found: ${targets_file}"
+    if [ ! -f "$targets_file" ] || [ ! -r "$targets_file" ]; then
+        log_error "Targets file not found or not readable: ${targets_file}"
         exit 1
     fi
 
-    _campaign_targets=()
-    local line
-    while IFS= read -r line || [ -n "$line" ]; do
-        line="$(echo "$line" | sed 's/#.*//' | tr -d '\r' | awk '{$1=$1};1')"
-        [ -z "$line" ] && continue
-        _campaign_add_target "${line}"
-    done < "$targets_file" || { log_error "Failed to read ${targets_file}"; exit 1; }
+    # Accept newlines, commas and spaces, in any mixture. Ranges expand here
+    # (offline: nmap -sL -n) so the preview shows real address counts.
+    TL_INPUT=()
+    while IFS= read -r line; do
+        [ -n "$line" ] && TL_INPUT+=("$line")
+    done < <(split_target_entries < "$targets_file")
 
-    # De-duplicate, keeping order.
-    declare -a targets=()
-    declare -A _seen=()
-    local t
-    for t in "${_campaign_targets[@]}"; do
-        [ -n "${_seen[$t]:-}" ] && continue
-        _seen["$t"]=1
-        targets+=("$t")
-    done
-
-    local total=${#targets[@]}
-    if [ "$total" -eq 0 ]; then
-        log_error "No valid targets found in ${targets_file}"
+    if ! parse_target_list true "$targets_file"; then
+        log_error "No valid targets found in ${targets_file}. Nothing was scanned."
         exit 1
+    fi
+
+    if [ -t 0 ] && [ -t 1 ] && ! ${AUTOPILOT:-false}; then
+        confirm=true
+    fi
+    if ! print_target_preview "${TARGET_LIST_LABEL:-$targets_file}" "$confirm"; then
+        printf 'Stopped. Nothing was scanned. The target list was not changed.\n'
+        exit 2
+    fi
+
+    local -a targets=("${TL_TARGETS[@]}")
+    local total=${#targets[@]}
+
+    if [ "$parallelism" -gt 1 ]; then
+        CONTROL_ALLOWED=false
+        printf 'Live pause and speed controls are off because targets run in parallel.\n'
     fi
 
     mkdir -p "${campaign_dir}" || { log_error "Cannot create ${campaign_dir}"; exit 1; }

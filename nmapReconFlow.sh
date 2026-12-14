@@ -67,7 +67,7 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${_self}")" && pwd -P)"
 unset _self _link
 
-for _lib in config timeout ui utils scans recon report report_html export explore wizard campaign; do
+for _lib in config timeout ui utils targets progress control scans recon report report_html export explore recover wizard campaign; do
     # shellcheck disable=SC1090
     source "${SCRIPT_DIR}/lib/${_lib}.sh" || {
         printf 'Could not load %s.sh. Check your installation.\n' "$_lib" >&2
@@ -88,9 +88,22 @@ POSITIONAL=()
 TOOL_MODE=""
 EXPLORE_DIR=""
 EXPORT_DIR=""
+RECOVER_DIR=""
 DIFF_OLD=""
 DIFF_NEW=""
 OUTPUTDIR_SET=false
+SINGLE_TARGET_RUN=false
+TARGET_LIST_LABEL=""
+_targets_temp_file=""
+_stdin_targets=""
+
+# Remove temporary target-list files on every exit path.
+_cleanup_target_files() {
+    [ -n "${_stdin_targets:-}" ] && rm -f "${_stdin_targets}" 2>/dev/null
+    [ -n "${_targets_temp_file:-}" ] && rm -f "${_targets_temp_file}" 2>/dev/null
+    return 0
+}
+trap '_cleanup_target_files' EXIT
 
 usage() {
     echo
@@ -105,8 +118,8 @@ usage() {
     printf "${RED}       $(basename "$0") --export ${NC}<RESULTS-DIR>\n"
     printf "${RED}       $(basename "$0") --diff ${NC}<OLD-DIR> <NEW-DIR>\n"
     printf "${YELLOW}\nRequired:\n"
-    printf "${YELLOW}  -H, --host ${NC}<TARGET>       ${YELLOW}Target IP, hostname, IPv6, or CIDR (CIDR runs as a campaign)\n"
-    printf "${YELLOW}  -f, --file ${NC}<FILE>         ${YELLOW}File with targets (one per line; '-' reads stdin)\n"
+    printf "${YELLOW}  -H, --host ${NC}<TARGET>       ${YELLOW}IP, hostname, IPv6, CIDR, or a comma/space list\n"
+    printf "${YELLOW}  -f, --file ${NC}<FILE>         ${YELLOW}File with targets (newlines, commas or both; '-' = stdin)\n"
     printf "${YELLOW}  -t, --type ${NC}<TYPE>         ${YELLOW}Scan type (see below)\n"
     printf "${YELLOW}\nOptional:\n"
     printf "${YELLOW}  -a, --autopilot            ${NC}Run unattended, no prompts\n"
@@ -117,7 +130,7 @@ usage() {
     printf "${YELLOW}  -c, --config ${NC}<FILE>        ${YELLOW}Config file path\n"
     printf "${YELLOW}  -P, --parallel ${NC}<N>         ${YELLOW}Campaign parallelism (default: 1)\n"
     printf "${YELLOW}  -x, --exclude ${NC}<FILE>       ${YELLOW}Never scan IPs/CIDRs/hosts listed in FILE (scope control)\n"
-    printf "${YELLOW}  --resume                   ${NC}Resume a previously interrupted scan\n"
+    printf "${YELLOW}  --resume                   ${NC}Show saved progress, then continue an interrupted scan\n"
     printf "${YELLOW}  --no-report                ${NC}Skip summary.md generation\n"
     printf "${YELLOW}  --no-exports               ${NC}Skip exports/ (CSV, URLs, host:port, port lists, merged XML)\n"
     printf "${YELLOW}  --format ${NC}<FORMAT>          ${YELLOW}Report format: markdown, json, or both (default: markdown)\n"
@@ -142,7 +155,10 @@ usage() {
     printf "${NC}                             summary, hosts, ports [FILTER], services, urls, vulns,\n"
     printf "${NC}                             recon, show <FILE>, search <REGEX>, commands\n"
     printf "${YELLOW}  --export ${NC}<DIR>             ${YELLOW}(Re)build exports/ for a result or campaign directory\n"
+    printf "${YELLOW}  --recover ${NC}<DIR>            ${YELLOW}Show saved progress and recoverable files (read-only)\n"
     printf "${YELLOW}  --diff ${NC}<OLD> <NEW>         ${YELLOW}Compare two runs: new/closed ports, changed services\n"
+    printf "${NC}\n"
+    printf "${YELLOW}Live controls (terminal, not autopilot): ${NC}p pause · c continue · 1/2/3 speed · ? help · q stop\n"
     printf "${NC}\n"
     exit "${1:-1}"
 }
@@ -223,6 +239,8 @@ while [ $# -gt 0 ]; do
             need_arg "$1" "${2:-}"; TOOL_MODE="explore"; EXPLORE_DIR="$2"; shift; shift ;;
         --export)
             need_arg "$1" "${2:-}"; TOOL_MODE="export"; EXPORT_DIR="$2"; shift; shift ;;
+        --recover)
+            need_arg "$1" "${2:-}"; TOOL_MODE="recover"; RECOVER_DIR="$2"; shift; shift ;;
         --diff)
             need_arg "$1" "${2:-}"; need_arg "$1" "${3:-}"
             TOOL_MODE="diff"; DIFF_OLD="$2"; DIFF_NEW="$3"; shift 3 ;;
@@ -264,6 +282,9 @@ case "${TOOL_MODE}" in
     export)
         export_results_dir "${EXPORT_DIR}"
         exit $? ;;
+    recover)
+        recover_results "${RECOVER_DIR}"
+        exit $? ;;
     diff)
         diff_results "${DIFF_OLD}" "${DIFF_NEW}"
         exit $? ;;
@@ -278,6 +299,24 @@ case "${TYPE}" in
     [Qq]uick) TYPE="Port" ;;
     [Bb]asic) TYPE="Script" ;;
 esac
+
+# -H can hold a pasted list. One entry keeps the single-target path; more
+# entries become a target file and run as a campaign.
+if [ -z "${TARGETS_FILE}" ] && [ -n "${HOST:-}" ]; then
+    _h_entries=()
+    while IFS= read -r _h_entry; do
+        [ -n "${_h_entry}" ] && _h_entries+=("${_h_entry}")
+    done < <(printf '%s\n' "${HOST}" | split_target_entries)
+    if [ "${#_h_entries[@]}" -eq 1 ]; then
+        HOST="${_h_entries[0]}"
+    elif [ "${#_h_entries[@]}" -gt 1 ]; then
+        _targets_temp_file="$(mktemp "${TMPDIR:-/tmp}/nmaprf_targets.XXXXXX")"
+        printf '%s\n' "${_h_entries[@]}" > "${_targets_temp_file}"
+        TARGETS_FILE="${_targets_temp_file}"
+        TARGET_LIST_LABEL="command line (-H)"
+    fi
+    unset _h_entry
+fi
 
 if [[ -n "$EXCLUDE_FILE" && ( ! -f "$EXCLUDE_FILE" || ! -r "$EXCLUDE_FILE" ) ]]; then
     printf 'Cannot read exclusion file: %s\n' "$EXCLUDE_FILE" >&2
@@ -298,9 +337,13 @@ if [[ "$DRY_RUN" == true ]]; then
         exit 2
     fi
     printf 'Offline preview. No network requests or output files.\n'
-    printf 'Type: %q\nInput: %q\nExclusions: %q\n' "$TYPE" "${TARGETS_FILE:-$HOST}" "${EXCLUDE_FILE:-none}"
+    printf 'Type: %q\nInput: %q\nExclusions: %q\n' "$TYPE" "${HOST:-$TARGETS_FILE}" "${EXCLUDE_FILE:-none}"
     printf 'Reports: %s  Exports: %s\n' "$GENERATE_REPORT" "$GENERATE_EXPORTS"
-    printf 'This preview shows settings only. It does not verify targets or permissions.\n'
+    if ! dry_run_target_summary "${HOST:-}" "${TARGETS_FILE:-}"; then
+        echo 'Preview stopped: no usable target was found. Read the reasons above.' >&2
+        exit 2
+    fi
+    printf 'This preview checks target format only. It does not resolve names, verify permissions or create files.\n'
     exit 0
 fi
 
@@ -334,11 +377,21 @@ main() {
 
     assignPorts "${HOST}"
     init_phases "${TYPE}"
-    header
 
     if $RESUME_SCAN; then
         load_phase_state
+        # The single-target confirmation runs before the output folder and
+        # run log exist, so declining changes nothing. Campaign workers only
+        # show the per-target preview.
+        if [ "${SINGLE_TARGET_RUN:-false}" != "true" ] && \
+           { [ -f ".nmapReconFlow.events" ] || [ -f ".nmapReconFlow.state" ]; }; then
+            resume_preview "."
+        fi
     fi
+
+    progress_init_run
+    control_init
+    header
 
     case "${TYPE}" in
         [Nn]etwork)
@@ -353,9 +406,11 @@ main() {
             ;;
         [Ff]ull)
             run_phase "Full" fullScan
+            run_phase "Service" serviceScan
             ;;
         [Uu][Dd][Pp])
             run_phase "UDP" UDPScan
+            run_phase "UDP_Service" udpServiceScan
             ;;
         [Vv]ulns)
             [ -f "nmap/Port_${HOST}.nmap" ] || run_phase "Port" portScan
@@ -370,7 +425,9 @@ main() {
             run_phase "Port" portScan
             run_phase "Script" scriptScan
             run_phase "Full" fullScan
+            run_phase "Service" serviceScan
             run_phase "UDP" UDPScan
+            run_phase "UDP_Service" udpServiceScan
             run_phase "Vulns" vulnsScan
             run_phase "Recon" recon
             ;;
@@ -381,6 +438,8 @@ main() {
     if [ "${GENERATE_EXPORTS}" = "true" ] && ! ${DRY_RUN}; then
         generate_exports "${HOST}"
     fi
+    progress_finish_run
+    control_shutdown
 }
 
 # Campaign output root: -o DIR if given, else the current directory.
@@ -394,7 +453,7 @@ if [ "${TARGETS_FILE}" = "-" ]; then
     _stdin_targets="$(mktemp "${TMPDIR:-/tmp}/nmaprf_stdin.XXXXXX")"
     cat > "${_stdin_targets}"
     TARGETS_FILE="${_stdin_targets}"
-    trap 'rm -f "${_stdin_targets}"' EXIT
+    TARGET_LIST_LABEL="standard input"
     # Stdin was a pipe: there is nobody to answer prompts.
     AUTOPILOT=true
 fi
@@ -429,29 +488,22 @@ if is_cidr "${HOST}"; then
         printf "${RED}\nCIDR expansion needs nmap (not available in Remote mode).\n${NC}"
         exit 1
     fi
-    _cidr_targets="$(mktemp "${TMPDIR:-/tmp}/nmaprf_targets.XXXXXX")"
-    expand_cidr "${HOST}" > "${_cidr_targets}"
-    if [ ! -s "${_cidr_targets}" ]; then
-        rm -f "${_cidr_targets}"
-        printf "${RED}\nCould not expand CIDR range: ${HOST}\n${NC}"
-        usage
-    fi
-    printf "${GREEN}Expanded ${HOST} into $(($(wc -l < "${_cidr_targets}"))) hosts; running as campaign.${NC}\n"
-    run_campaign "${_cidr_targets}"
-    _rc=$?
-    rm -f "${_cidr_targets}"
-    exit ${_rc}
+    _targets_temp_file="$(mktemp "${TMPDIR:-/tmp}/nmaprf_targets.XXXXXX")"
+    printf '%s\n' "${HOST}" > "${_targets_temp_file}"
+    TARGET_LIST_LABEL="${HOST} (range)"
+    run_campaign "${_targets_temp_file}"
+    exit $?
 fi
 
-# Validate host format (IPv4, IPv6, or hostname)
-if ! is_ipv4 "${HOST}" && ! is_ipv6 "${HOST}" && ! is_hostname "${HOST}"; then
-    printf "${RED}\nInvalid IP or URL!\n${NC}"
-    usage
-fi
-
-if ! validate_host_safe "${HOST}"; then
-    printf "${RED}\nHost contains unsafe characters!\n${NC}"
-    usage
+# Validate host format (IPv4, IPv6, hostname or CIDR).
+# [::1] is accepted and normalized so nmap never receives the brackets.
+HOST="$(target_normalize_entry "${HOST}")"
+_target_reason="$(target_reject_reason "${HOST}" "-H")"
+if [ -n "${_target_reason}" ]; then
+    printf '%b%s%b\n' "${RED}" "Invalid target: ${HOST}" "${NC}" >&2
+    printf '%s\n' "${_target_reason}" >&2
+    printf '%s\n' 'Examples: 10.10.10.5, example.com, 10.0.0.0/24, or a file with -f.' >&2
+    exit 1
 fi
 
 if is_excluded "${HOST}"; then
@@ -463,6 +515,17 @@ fi
 if ! is_valid_scan_type "${TYPE}"; then
     printf "${RED}\nInvalid Type!\n${NC}"
     usage
+fi
+
+SINGLE_TARGET_RUN=true
+
+# Ask before creating the output folder or the run log. Declining --resume
+# must leave an existing result folder byte-for-byte unchanged.
+if $RESUME_SCAN; then
+    if ! resume_confirm "${OUTPUTDIR}"; then
+        printf 'Nothing new was started. Existing files are unchanged.\n'
+        exit 2
+    fi
 fi
 
 mkdir -p "${OUTPUTDIR}" && cd "${OUTPUTDIR}" && mkdir -p nmap/ || usage

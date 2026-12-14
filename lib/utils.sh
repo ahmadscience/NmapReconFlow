@@ -47,11 +47,14 @@ is_cidr() {
 # Honors EXCLUDE_FILE (nmap --excludefile) when set.
 expand_cidr() {
     local spec="$1"
-    local -a excl=()
-    if [ -n "${EXCLUDE_FILE:-}" ] && [ -f "${EXCLUDE_FILE}" ]; then
-        excl=(--excludefile "${EXCLUDE_FILE}")
+    local -a args=(-n -sL)
+    if is_ipv6 "${spec%/*}"; then
+        args=(-6 -n -sL)
     fi
-    ${NMAPPATH:-nmap} -n -sL "${excl[@]}" "${spec}" 2>/dev/null \
+    if [ -n "${EXCLUDE_FILE:-}" ] && [ -f "${EXCLUDE_FILE}" ]; then
+        args+=(--excludefile "${EXCLUDE_FILE}")
+    fi
+    ${NMAPPATH:-nmap} "${args[@]}" "${spec}" 2>/dev/null \
         | awk '/Nmap scan report for/{print $NF}'
 }
 
@@ -126,8 +129,10 @@ checkOS() {
     esac
 }
 
-# Print the sorted, de-duplicated, comma-joined open port numbers found in
-# the given nmap -oN files (missing files are ignored).
+# Print the sorted, de-duplicated, comma-joined CONFIRMED open port numbers
+# found in the given nmap -oN files (missing files are ignored).
+# A compound state such as "open|filtered" is not confirmed: it is reported
+# as uncertain but must not be probed as if it were open.
 _ports_from_files() {
     local -a files=()
     local f
@@ -135,7 +140,7 @@ _ports_from_files() {
         [ -f "$f" ] && files+=("$f")
     done
     [ ${#files[@]} -eq 0 ] && return 0
-    awk -F/ '/^[0-9]+\/(tcp|udp)/ && $0 ~ / open/{print $1}' "${files[@]}" \
+    awk '$1 ~ /^[0-9]+\/(tcp|udp)$/ && $2 == "open" {split($1, a, "/"); print a[1]}' "${files[@]}" \
         | sort -n -u | paste -sd, -
 }
 
@@ -208,6 +213,12 @@ header() {
 
     if $AUTOPILOT; then
         printf "${GREEN}Autopilot mode enabled. All scans will run unattended.\n"
+    fi
+    if declare -F control_active >/dev/null 2>&1 && control_active; then
+        printf "${GREEN}Live controls: p pause · c continue · 1 slow · 2 normal · 3 fast · ? help · q stop${NC}\n"
+    fi
+    if declare -F control_speed_label >/dev/null 2>&1; then
+        printf "${NC}Speed: %s. A change applies at the next scan step.\n" "$(control_speed_label)"
     fi
 
     # /24 used by the Network scan and dnsrecon; from the resolved IP when

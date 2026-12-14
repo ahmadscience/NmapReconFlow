@@ -38,21 +38,54 @@ init_phases() {
         [Nn]etwork) SCAN_PHASES=("Network") ;;
         [Pp]ort)    SCAN_PHASES=("Port") ;;
         [Ss]cript)  SCAN_PHASES=("Port" "Script") ;;
-        [Ff]ull)    SCAN_PHASES=("Full") ;;
-        [Uu][Dd][Pp]) SCAN_PHASES=("UDP") ;;
+        [Ff]ull)    SCAN_PHASES=("Full" "Service") ;;
+        [Uu][Dd][Pp]) SCAN_PHASES=("UDP" "UDP_Service") ;;
         [Vv]ulns)   SCAN_PHASES=("Port" "Vulns") ;;
         [Rr]econ)   SCAN_PHASES=("Port" "Script" "Recon") ;;
-        [Aa]ll)     SCAN_PHASES=("Port" "Script" "Full" "UDP" "Vulns" "Recon") ;;
+        [Aa]ll)     SCAN_PHASES=("Port" "Script" "Full" "Service" "UDP" "UDP_Service" "Vulns" "Recon") ;;
     esac
     for phase in "${SCAN_PHASES[@]}"; do
         PHASE_STATUS["$phase"]="pending"
     done
 }
 
+# Which part of the workflow a step belongs to. Discovery asks which ports
+# answer. Service identification asks what software uses a confirmed open port.
+phase_stage() {
+    case "$1" in
+        Network|Port|Full|UDP)          printf 'Discovery' ;;
+        Script|Service|UDP_Service)     printf 'Service identification' ;;
+        Vulns|Recon)                    printf 'Review' ;;
+        *)                              printf 'Other' ;;
+    esac
+}
+
+# Short plain-language description of a step, for reports.
+phase_description() {
+    case "$1" in
+        Network)     printf 'Live hosts in the network' ;;
+        Port)        printf 'Common TCP ports' ;;
+        Script)      printf 'Service details for confirmed ports' ;;
+        Full)        printf 'Wider TCP port discovery' ;;
+        Service)     printf 'Service details for newly found ports' ;;
+        UDP)         printf 'UDP port discovery' ;;
+        UDP_Service) printf 'Service details for confirmed UDP ports' ;;
+        Vulns)       printf 'Vulnerability references to review' ;;
+        Recon)       printf 'Follow-up suggestions, review only' ;;
+        *)           printf 'Additional step' ;;
+    esac
+}
+
 start_phase() {
     local phase="$1"
+    if declare -F control_wait_if_paused >/dev/null 2>&1; then
+        control_wait_if_paused
+    fi
     PHASE_STATUS["$phase"]="running"
     PHASE_START["$phase"]="$(date +%s)"
+    if declare -F progress_phase_started >/dev/null 2>&1; then
+        progress_phase_started "$phase"
+    fi
     render_dashboard
 }
 
@@ -72,6 +105,9 @@ end_phase() {
         PHASE_STATUS["$phase"]="done"
     fi
     save_phase_state "$phase" "${PHASE_STATUS[$phase]}"
+    if declare -F progress_phase_finished >/dev/null 2>&1; then
+        progress_phase_finished "$phase" "${PHASE_STATUS[$phase]}" "${PHASE_NOTE[$phase]:-}"
+    fi
     render_dashboard
 }
 
@@ -80,20 +116,34 @@ skip_phase() {
     local reason="${2:-}"
     PHASE_STATUS["$phase"]="skipped"
     PHASE_NOTE["$phase"]="$reason"
+    if declare -F progress_phase_skipped >/dev/null 2>&1; then
+        progress_phase_skipped "$phase" "$reason"
+    fi
     render_dashboard
 }
 
 save_phase_state() {
     local phase="$1"
     local status="$2"
-    echo "${phase}=${status}" >> ".nmapReconFlow.state"
+    if declare -F progress_write_state >/dev/null 2>&1; then
+        progress_write_state "$phase" "$status"
+    else
+        echo "${phase}=${status}" >> ".nmapReconFlow.state"
+    fi
 }
 
+# Read the latest status per phase. Comment lines and unknown values are
+# ignored, so an interrupted write cannot mark work as finished.
 load_phase_state() {
     declare -gA COMPLETED_PHASES=()
     [ -f ".nmapReconFlow.state" ] || return 0
     while IFS='=' read -r phase status; do
-        [ -n "$phase" ] && COMPLETED_PHASES["$phase"]="$status"
+        phase="${phase%$'\r'}"
+        status="${status%$'\r'}"
+        case "$phase" in ''|'#'*) continue ;; esac
+        [[ "$phase" =~ ^[A-Za-z_]+$ ]] || continue
+        [[ "$status" =~ ^(done|error|timeout|skipped|running)$ ]] || continue
+        COMPLETED_PHASES["$phase"]="$status"
     done < ".nmapReconFlow.state"
 }
 
@@ -113,40 +163,46 @@ render_dashboard() {
     local total=${#SCAN_PHASES[@]}
     [ "$total" -eq 0 ] && return 0
 
-    local done_count=0
-    local dashboard=""
+    local done_count=0 stage phase status icon color elapsed note end_time secs
+    local stage_has state_label="Running"
+    if declare -F control_state_label >/dev/null 2>&1; then
+        state_label="$(control_state_label)"
+    fi
 
-    dashboard+="${BOLD}=== NmapReconFlow Dashboard === Target: ${HOST} ===${NC}\n"
+    printf '%b' "${BOLD}=== NmapReconFlow Dashboard === Target: ${HOST} ===${NC}\n" >&2
+    printf ' State: %s · Speed: %s (%s packets/s)\n' "$state_label" "${SCAN_PROFILE:-normal}" "${NMAP_MAX_RATE:-?}" >&2
 
-    for phase in "${SCAN_PHASES[@]}"; do
-        local status="${PHASE_STATUS[$phase]:-pending}"
-        local icon="" color=""
-        case "$status" in
-            pending) icon="[ ]"; color="${NC}" ;;
-            running) icon="[>]"; color="${YELLOW}" ;;
-            done)    icon="[x]"; color="${GREEN}"; ((done_count++)) ;;
-            timeout) icon="[!]"; color="${RED}"; ((done_count++)) ;;
-            error)   icon="[E]"; color="${RED}"; ((done_count++)) ;;
-            skipped) icon="[-]"; color="${BLUE}"; ((done_count++)) ;;
-        esac
-
-        local elapsed=""
-        if [ -n "${PHASE_START[$phase]:-}" ]; then
-            local end_time="${PHASE_END[$phase]:-$(date +%s)}"
-            local secs=$((end_time - PHASE_START[$phase]))
-            elapsed="$(format_duration "$secs")"
-        fi
-
-        local note="${PHASE_NOTE[$phase]:-}"
-        [ -n "$note" ] && note=" (${note})"
-
-        dashboard+=" ${color}${icon} $(printf '%-10s' "$phase") ${elapsed}${note}${NC}\n"
+    for stage in "Discovery" "Service identification" "Review" "Other"; do
+        stage_has=false
+        for phase in "${SCAN_PHASES[@]}"; do
+            [ "$(phase_stage "$phase")" = "$stage" ] && stage_has=true
+        done
+        ${stage_has} || continue
+        printf '%b %s%b\n' "${BOLD}" "$stage" "${NC}" >&2
+        for phase in "${SCAN_PHASES[@]}"; do
+            [ "$(phase_stage "$phase")" = "$stage" ] || continue
+            status="${PHASE_STATUS[$phase]:-pending}"
+            icon="[ ]"; color="${NC}"
+            case "$status" in
+                pending) icon="[ ]"; color="${NC}" ;;
+                running) icon="[>]"; color="${YELLOW}" ;;
+                done)    icon="[x]"; color="${GREEN}"; done_count=$((done_count + 1)) ;;
+                timeout) icon="[!]"; color="${RED}"; done_count=$((done_count + 1)) ;;
+                error)   icon="[E]"; color="${RED}"; done_count=$((done_count + 1)) ;;
+                skipped) icon="[-]"; color="${BLUE}"; done_count=$((done_count + 1)) ;;
+            esac
+            elapsed=""
+            if [ -n "${PHASE_START[$phase]:-}" ]; then
+                end_time="${PHASE_END[$phase]:-$(date +%s)}"
+                secs=$((end_time - PHASE_START[$phase]))
+                elapsed="$(format_duration "$secs")"
+            fi
+            note="${PHASE_NOTE[$phase]:-}"
+            [ -n "$note" ] && note=" (${note})"
+            printf '  %b%s %-12s %s%s%b\n' "$color" "$icon" "$phase" "$elapsed" "$note" "${NC}" >&2
+        done
     done
-
-    dashboard+=" Progress: ${done_count}/${total} phases complete\n"
-    dashboard+="\n"
-
-    printf "$dashboard" >&2
+    printf ' Progress: %s/%s steps finished\n\n' "$done_count" "$total" >&2
 }
 
 # Draws to stderr, and only on a terminal: stdout is tee'd into the run log,
@@ -187,9 +243,14 @@ nmapProgressBar() {
     fi
 
     # A partial result from an interrupted run (no "Nmap done" footer) would
-    # otherwise be waited on until the timeout: discard it and re-scan.
+    # otherwise be waited on until the timeout. Keep it as evidence and scan
+    # into the normal path again.
     if [ -e "${outputFile}" ] && ! grep -q "Nmap done at" "${outputFile}" 2>/dev/null; then
-        rm -f "${outputFile}" "${outputFile%.nmap}.xml" "${outputFile%.nmap}.gnmap"
+        if declare -F _keep_partial_nmap_output >/dev/null 2>&1; then
+            _keep_partial_nmap_output "${outputFile}" || return 1
+        else
+            rm -f "${outputFile}" "${outputFile%.nmap}.xml" "${outputFile%.nmap}.gnmap"
+        fi
     fi
 
     local nmap_pid=""
@@ -198,10 +259,19 @@ nmapProgressBar() {
         _spawn_group "$@" --stats-every "${refreshRate}s" >"${tmpOutputFile}" 2>&1
         nmap_pid="${SPAWNED_PID}"
         CHILD_PIDS["$nmap_pid"]=1
+        CONTROL_PIDS["$nmap_pid"]=1
+    fi
+    if ${CONTROL_ACTIVE:-false}; then
+        _control_start_reader
     fi
 
     while { [ ! -e "${outputFile}" ] || ! grep -q "Nmap done at" "${outputFile}" 2>/dev/null; } && \
           { [ ! -e "${tmpOutputFile}" ] || ! grep -i -q "quitting" "${tmpOutputFile}" 2>/dev/null; }; do
+
+        if ${CONTROL_ACTIVE:-false}; then
+            control_poll
+            control_wait_if_paused
+        fi
 
         # nmap exited without writing "Nmap done"/"QUITTING" (bad target,
         # resolution failure, crash): stop waiting instead of spinning until
@@ -210,9 +280,12 @@ nmapProgressBar() {
             break
         fi
 
-        local now_epoch
-        now_epoch="$(date +%s)"
-        local elapsed_secs=$((now_epoch - start_epoch))
+        local elapsed_secs
+        if declare -F control_elapsed_active >/dev/null 2>&1; then
+            elapsed_secs="$(control_elapsed_active "$start_epoch")"
+        else
+            elapsed_secs=$(( $(date +%s) - start_epoch ))
+        fi
         if [ "$timeout_secs" -gt 0 ] && [ "$elapsed_secs" -ge "$timeout_secs" ]; then
             if [ -n "${nmap_pid}" ] && kill -0 "$nmap_pid" 2>/dev/null; then
                 _kill_tree "$nmap_pid" TERM
@@ -234,10 +307,14 @@ nmapProgressBar() {
     done
     $IS_TTY && printf "\033[0K\r\n\033[0K\r\n" >&2
 
+    if ${CONTROL_ACTIVE:-false}; then
+        _control_stop_reader
+    fi
     if [ -n "${nmap_pid}" ]; then
         wait "$nmap_pid" 2>/dev/null
         nmap_rc=$?
         unset 'CHILD_PIDS[$nmap_pid]'
+        unset 'CONTROL_PIDS[$nmap_pid]'
     fi
 
     if [ -e "${outputFile}" ]; then

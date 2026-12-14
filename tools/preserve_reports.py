@@ -17,10 +17,12 @@ def is_report(path):
     if path.parent.name in {"nmap", "recon", "exports", "by_service"} or (
         path.parent.name.isdigit() and path.parent.parent.name == "recon"
     ):
+        if ".nmap.partial" in path.name or ".xml.partial" in path.name or ".gnmap.partial" in path.name:
+            return True
         return path.suffix in {".txt", ".nmap", ".gnmap", ".xml", ".csv", ".jsonl"}
     return (
-        path.name in {".nmapReconFlow.state", "summary.md", "summary.json",
-                      "summary.html", "campaign_summary.md"}
+        path.name in {".nmapReconFlow.state", ".nmapReconFlow.events", "progress.md",
+                      "summary.md", "summary.json", "summary.html", "campaign_summary.md"}
         or path.match("nmapReconFlow_*.txt")
         or path.suffix == ".log"
     )
@@ -55,12 +57,13 @@ def copy_text(directory, name, output):
         return before.st_size - remaining, digest.hexdigest(), bool(changed)
 
 
-PHASES = {"Network", "Port", "Script", "Full", "UDP", "Vulns", "Recon"}
+PHASES = {"Network", "Port", "Script", "Full", "Service", "UDP", "UDP_Service", "Vulns", "Recon"}
 OUTCOMES = {
     "done": "recorded as finished",
     "error": "unfinished (error)",
     "timeout": "unfinished (time limit reached)",
     "skipped": "skipped",
+    "running": "unfinished (no finish recorded)",
 }
 
 
@@ -77,6 +80,8 @@ def explain_progress(path, changed):
                 # Discard the entire oversized or torn record, including its tail.
                 while raw and not raw.endswith(b"\n"):
                     raw = stream.readline(128)
+                continue
+            if raw.lstrip().startswith(b"#"):
                 continue
             phase, _, status = raw.rstrip(b"\r\n").decode("ascii", "replace").partition("=")
             if phase not in PHASES or status not in OUTCOMES:

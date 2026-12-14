@@ -7,7 +7,8 @@
 | Ubuntu 22.04+ | CI-tested | `sudo ./install.sh --with-deps --with-recon` |
 | macOS 13+ (Intel & Apple Silicon) | CI-tested | `brew install bash nmap`, then `./install.sh` |
 | Fedora/RHEL, Arch | best effort | `install.sh` knows dnf/pacman; not in CI |
-| Docker (Kali image) | — | see below |
+| Docker (Kali image) | — | see below; use `-it` for live controls |
+| Windows (native) | not supported | Use WSL2 and the Linux instructions, or Docker |
 
 CI (`.github/workflows/ci.yml`) runs the unit tests and `tests/e2e.sh` (real
 nmap scans of a local web server, a campaign, explore/export/diff, signal
@@ -29,6 +30,8 @@ contains nmap, nikto and ffuf.
 - HTML reports need no additional packages. DNS utilities are optional.
   Generated recommendations are saved as text. You can read them without
   installing the suggested tools.
+- **A terminal for live controls.** Scans run without one. Pause and speed
+  keys need `/dev/tty`, so Docker needs `-it` and SSH needs a terminal session.
 
 ## `install.sh`
 
@@ -91,6 +94,18 @@ default capabilities include `NET_RAW`, which nmap's SYN/UDP scans need.
   `FORCE_COLOR=1` overrides).
 - Pipe targets in: `echo 10.0.0.1 | nmapReconFlow.sh -f - -t Port`. This
   implies autopilot, since stdin is not a keyboard.
+- **Live controls** (`p` pause, `c` continue, `1`/`2`/`3` speed, `?` help,
+  `q` stop) appear only when all of these are true: `/dev/tty` is readable, the
+  run is not in autopilot, and it is a single target or a sequential campaign.
+  They are off for parallel campaigns (`-P 2` or more) and when input is piped;
+  the run prints one line to say so. `LIVE_CONTROLS=false` turns them off.
+- Docker: `docker run --rm -it ...` keeps the terminal. Without `-it`, controls
+  are off (the scan still runs). SSH: use an interactive session; a command
+  run with `ssh host '...'` has no terminal.
+- A speed change applies to the **next** nmap step. The current scan keeps its
+  timing and rate. Ctrl+C and `q` are stops, not pauses; use `p` to pause.
+- `--recover DIR` and `--resume` do not need special permissions. `--recover`
+  writes nothing; `--resume` asks before new traffic when a terminal is present.
 
 ## Troubleshooting
 
@@ -103,4 +118,7 @@ default capabilities include `NET_RAW`, which nmap's SYN/UDP scans need.
 | Missing `summary.html` | Check that HTML output was selected and reporting is enabled. Check the output folder and available disk space. |
 | `ndiff` Python `TypeError` | upstream ndiff bug; use `--diff` |
 | One port takes ~2 minutes in the Script scan | nmap couldn't identify that service, so version detection tries all ~30 probes (5 s timeout each). Normal on every OS; recognised services take seconds. (In CI this shows up on macOS because nmap there doesn't recognise the Python test server; real servers such as Apache are identified in ~7 s on macOS, same as Linux.) |
-| Want to resume after Ctrl+C | re-run the same command with `--resume`. Partial scans are redone, finished ones skipped |
+| Want to resume after Ctrl+C | re-run the same command with `--resume`. It shows a preview and asks on a terminal. Partial scans are redone, finished ones skipped |
+| `--recover` exits 1 | Something is unfinished, failed, skipped or uncertain. Read the steps and partial files; keep the originals |
+| Live controls do not appear | Autopilot, piped input and parallel campaigns turn them off. Run in a real terminal without `-a`, or check `LIVE_CONTROLS` |
+| A speed key seems to do nothing | It applies to the next nmap step; the current scan keeps its rate |

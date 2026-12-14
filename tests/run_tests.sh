@@ -49,7 +49,7 @@ assert_exit() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Source libs in order (config must be first for platform detection)
-for _lib in config timeout ui utils; do
+for _lib in config timeout ui utils targets progress control; do
     source "${SCRIPT_DIR}/lib/${_lib}.sh"
 done
 
@@ -57,8 +57,8 @@ done
 source "${SCRIPT_DIR}/lib/report.sh"
 source "${SCRIPT_DIR}/lib/report_html.sh"
 
-# Source recon/export/explore (function defs only; no side effects)
-for _lib in recon export explore wizard; do
+# Source recon/export/explore/recover (function defs only; no side effects)
+for _lib in recon export explore recover wizard; do
     source "${SCRIPT_DIR}/lib/${_lib}.sh"
 done
 
