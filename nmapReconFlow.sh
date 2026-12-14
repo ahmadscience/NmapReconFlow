@@ -67,7 +67,7 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${_self}")" && pwd -P)"
 unset _self _link
 
-for _lib in config timeout ui utils scans recon report export explore wizard campaign; do
+for _lib in config timeout ui utils scans recon report report_html export explore wizard campaign; do
     # shellcheck disable=SC1090
     source "${SCRIPT_DIR}/lib/${_lib}.sh" || {
         printf 'Could not load %s.sh. Check your installation.\n' "$_lib" >&2
@@ -122,7 +122,7 @@ usage() {
     printf "${YELLOW}  --no-exports               ${NC}Skip exports/ (CSV, URLs, host:port, port lists, merged XML)\n"
     printf "${YELLOW}  --format ${NC}<FORMAT>          ${YELLOW}Report format: markdown, json, or both (default: markdown)\n"
     printf "${YELLOW}  --dry-run                  ${NC}Preview settings offline without running tools\n"
-    printf "${YELLOW}  --html                     ${NC}Also generate summary.html from nmap XML (needs xsltproc)\n"
+    printf "${YELLOW}  --html                     ${NC}Also save an offline browser report with step outcomes\n"
     printf "${YELLOW}  --profile ${NC}<NAME>           ${YELLOW}Timing profile: stealth, normal, aggressive (default: normal)\n"
     printf "${YELLOW}  --per-port-dirs            ${NC}Group recon output under recon/<port>/ (AutoRecon-style)\n"
     printf "${YELLOW}  --no-color                 ${NC}Plain output (also: NO_COLOR=1; auto when not a terminal)\n"

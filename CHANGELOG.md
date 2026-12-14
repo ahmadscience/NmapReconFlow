@@ -39,6 +39,10 @@ This development version includes breaking changes. No release has been publishe
 
 
 ### Added
+- [HTML reports](docs/READING_REPORTS.md#read-the-html-report) explain step
+  outcomes, uncertain port states and CVE references. The standalone page
+  replaces the earlier XML transformation and works with partial results.
+  Original XML files remain separate. A failed render preserves the previous page.
 - [Offline recovery](docs/RESULTS.md#recover-intact-files-from-a-backup)
   saves files matching the backup index in a fresh private folder.
   `RECOVERY.txt` lists saved files, warnings and available phase history.

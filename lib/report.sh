@@ -254,6 +254,31 @@ collect_scan_data() {
 
 }
 
+# Set the caller's local status, meaning and elapsed for both report formats.
+report_phase_detail() {
+    local phase="$1"
+    status="${PHASE_STATUS[$phase]:-pending}"
+    case "$status" in
+        done)
+            meaning='Finished'
+            [[ "$phase" != Recon ]] || meaning='Suggestions prepared for review only' ;;
+        error) meaning='Failed. Any saved results may be partial.' ;;
+        timeout) meaning='Time limit reached. Results may be partial.' ;;
+        skipped)
+            case "${PHASE_NOTE[$phase]:-}" in
+                resumed) meaning='Previously completed. No fresh result.' ;;
+                'needs root') meaning='Skipped because permission was unavailable.' ;;
+                *) meaning='Skipped. No new result from this step.' ;;
+            esac ;;
+        running) meaning='No finish was recorded.' ;;
+        *) meaning='No outcome recorded. Completion is unknown.' ;;
+    esac
+    elapsed="—"
+    if [[ -n "${PHASE_START[$phase]:-}" && -n "${PHASE_END[$phase]:-}" ]]; then
+        elapsed="$(format_duration $((PHASE_END[$phase] - PHASE_START[$phase])))"
+    fi
+}
+
 # Explain the recorded outcomes without inferring success from the presence of files.
 report_phase_summary() {
     local phase status meaning elapsed
@@ -267,27 +292,8 @@ report_phase_summary() {
         return
     fi
     for phase in "${SCAN_PHASES[@]}"; do
-        status="${PHASE_STATUS[$phase]:-pending}"
-        case "$status" in
-            done)
-                completed=$((completed + 1))
-                meaning='Finished'
-                [[ "$phase" != Recon ]] || meaning='Suggestions prepared for review only' ;;
-            error) meaning='Failed. Any saved results may be partial.' ;;
-            timeout) meaning='Time limit reached. Results may be partial.' ;;
-            skipped)
-                case "${PHASE_NOTE[$phase]:-}" in
-                    resumed) meaning='Previously completed. No fresh result.' ;;
-                    'needs root') meaning='Skipped because permission was unavailable.' ;;
-                    *) meaning='Skipped. No new result from this step.' ;;
-                esac ;;
-            running) meaning='No finish was recorded.' ;;
-            *) meaning='No outcome recorded. Completion is unknown.' ;;
-        esac
-        elapsed="—"
-        if [[ -n "${PHASE_START[$phase]:-}" && -n "${PHASE_END[$phase]:-}" ]]; then
-            elapsed="$(format_duration $((PHASE_END[$phase] - PHASE_START[$phase])))"
-        fi
+        report_phase_detail "$phase"
+        [[ "$status" != 'done' ]] || completed=$((completed + 1))
         rows+=("| $phase | $meaning | $elapsed |")
     done
     printf '**Steps finished in this run: %d of %d.**\n\n' "$completed" "$total"
@@ -500,46 +506,6 @@ generate_report() {
     fi
 
     if [ "${REPORT_HTML}" = "true" ]; then
-        generate_html_report "${host}"
-    fi
-}
-
-# Render an HTML report from nmap XML via xsltproc (nmap ships nmap.xsl).
-# Uses all of this target's scans merged into one XML. The stylesheet is
-# passed explicitly when nmap's data dir is found, because the path embedded
-# in the XML points at the scanning machine's install (e.g. Homebrew vs
-# /usr/share) and may not exist where the report is rendered.
-generate_html_report() {
-    local host="$1"
-    local html_file="summary.html"
-
-    if ! command -v xsltproc >/dev/null 2>&1; then
-        log_warning "REPORT_HTML=true but xsltproc not found; skipping HTML report ($(install_hint xsltproc))"
-        return 0
-    fi
-
-    local merged
-    merged="$(mktemp "${TMPDIR:-/tmp}/nmaprf_merged.XXXXXX")"
-    if ! merge_nmap_xml "${host}" > "${merged}" || [ ! -s "${merged}" ]; then
-        rm -f "${merged}"
-        log_warning "No complete nmap XML files found (set NMAP_XML=true); skipping HTML report"
-        return 0
-    fi
-
-    local xsl rc
-    if xsl="$(find_nmap_xsl)"; then
-        xsltproc -o "${html_file}" "${xsl}" "${merged}" 2>/dev/null
-        rc=$?
-    else
-        xsltproc -o "${html_file}" "${merged}" 2>/dev/null
-        rc=$?
-    fi
-    rm -f "${merged}"
-
-    if [ ${rc} -eq 0 ] && [ -s "${html_file}" ]; then
-        printf "${GREEN}HTML report saved to: ${OUTPUTDIR}/${html_file}${NC}\n"
-    else
-        rm -f "${html_file}"
-        log_warning "xsltproc failed to render HTML report (nmap.xsl not found?)"
+        generate_html_report "${host}" "$scan_date" "$duration"
     fi
 }

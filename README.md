@@ -45,10 +45,10 @@ NmapReconFlow is a major overhaul of nmapAutomator with these improvements:
 - **Fast port discovery** — optionally feed the Full scan with rustscan/naabu/masscan so nmap only scans open ports (minutes → seconds).
 - **CIDR & IPv6 targets** — `-H 10.0.0.0/24` auto-expands into a campaign; IPv6 targets scanned with `nmap -6`.
 - **JSON output** — `--format json` (or `both`) writes `summary.json` for tooling.
-- **Nmap XML** — `-oX` written alongside `-oN`, enabling `searchsploit --nmap` and HTML reports.
+- **Nmap XML** — `-oX` written alongside `-oN`, available separately for technical review.
 - **searchsploit** — offline Exploit-DB lookup against the scan's XML.
 - **Dry-run & resume** — `--dry-run` shows settings offline; `--resume` skips already-completed phases.
-- **HTML report** — `--html` renders `summary.html` from the nmap XML (via `xsltproc`).
+- **HTML report** — `--html` saves a [standalone browser report](docs/READING_REPORTS.md#read-the-html-report) explaining what finished and what the results mean.
 - **Notifications** — set `NOTIFY_WEBHOOK` to ping Slack/Discord/a generic webhook when a scan or campaign finishes.
 - **Scan profiles** — `--profile stealth|normal|aggressive` presets nmap timing, rate, retries, and scan-delay in one flag.
 - **Per-port output dirs** — `--per-port-dirs` groups recon output under `recon/<port>/` (AutoRecon-style) instead of a flat folder.
@@ -120,7 +120,7 @@ Keep configs private, especially if they contain webhook URLs.
   Homebrew bash automatically, and also works when started as `sh nmapReconFlow.sh`)
 - **nmap**
 - **perl** (process-group handling; preinstalled on macOS, Debian, Ubuntu, Kali)
-- **Recommended**: [ffuf](https://github.com/ffuf/ffuf) or [gobuster](https://github.com/OJ/gobuster), `xsltproc` for `--html`
+- **Recommended**: [ffuf](https://github.com/ffuf/ffuf) or [gobuster](https://github.com/OJ/gobuster)
 
 Follow-up tools are unnecessary for reading saved reports or suggestions.
 
@@ -188,7 +188,7 @@ Optional:
   --no-exports              Skip exports/
   --format <FORMAT>         Report format: markdown, json, or both
   --dry-run                 Preview settings offline without running tools
-  --html                    Also generate summary.html from nmap XML
+  --html                    Save an offline report with step outcomes
   --profile <NAME>          Timing profile: stealth, normal, aggressive (default: normal)
   --per-port-dirs           Group recon output under recon/<port>/ (AutoRecon-style)
   --no-color                Plain output (also NO_COLOR=1; automatic when piped)

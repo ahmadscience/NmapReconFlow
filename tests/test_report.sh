@@ -59,6 +59,7 @@ _render_sample_report() (
     cd "$work" || exit 1
     mkdir nmap
     TYPE=All OUTPUTDIR=. REPORT_HTML=false REPORT_FORMAT=markdown GENERATE_REPORT=true
+    if [[ "${2:-}" == html ]]; then REPORT_HTML=true; NMAP_XML=false; fi
     elapsedStart="$(date +%s)"
     init_phases All
     PHASE_NOTE=()
@@ -74,11 +75,18 @@ _render_sample_report() (
             cp "$SCRIPT_DIR/tests/fixtures/Port_testhost.nmap" nmap/Port_testhost.nmap
             echo '53/udp open|filtered domain' > nmap/UDP_testhost.nmap
             echo 'CVE-2000-1234' > nmap/CVEs_testhost.nmap ;;
+        unsafe)
+            osType='<script>alert(1)</script>'
+            printf '%s\\n' '80/tcp open http <img src=x onerror=oops> A&B|C' > nmap/Port_testhost.nmap ;;
         empty) SCAN_PHASES=() ;;
         complete) init_phases Port; PHASE_STATUS[Port]=done ;;
     esac
     generate_report testhost >/dev/null || exit 1
-    sed -n '/^# Reconnaissance Report/,$p' summary.md
+    if [[ "${2:-}" == html ]]; then
+        cat summary.html
+    else
+        sed -n '/^# Reconnaissance Report/,$p' summary.md
+    fi
 )
 _report_partial="$(_render_sample_report partial)"
 assert_match 'Steps finished in this run: 1 of 6' "$_report_partial" 'report counts only newly completed phases'
@@ -95,3 +103,38 @@ assert_match 'No individual port records' "$_report_empty" 'missing port records
 assert_match 'No CVE references' "$_report_empty" 'empty results do not imply safety'
 assert_match 'Steps finished in this run: 1 of 1' "$(_render_sample_report complete)" 'complete phase count'
 assert_match 'open or filtered [|] domain' "$_report_partial" 'compound states do not shift the service column'
+
+# The browser report works with incomplete data and without XML.
+_html_partial="$(_render_sample_report partial html)"
+assert_match 'Steps finished in this run: 1 of 6' "$_html_partial" 'HTML counts only fresh completions'
+assert_match 'Failed: 1. Timed out: 1' "$_html_partial" 'HTML names distinct failure counts'
+assert_match '>Failed</span>' "$_html_partial" 'HTML labels failures in text'
+assert_match '>Timed out</span>' "$_html_partial" 'HTML labels timeouts'
+assert_match 'permission was unavailable' "$_html_partial" 'HTML explains permission skips'
+assert_match '>Reused</span>' "$_html_partial" 'HTML labels prior results'
+assert_match 'No outcome recorded' "$_html_partial" 'HTML explains missing outcomes'
+assert_match 'open or filtered</td>.*domain</td>' "$_html_partial" 'HTML preserves uncertainty'
+assert_match 'CVE-2000-1234.*CVE lookup' "$_html_partial" 'HTML identifies CVE source'
+assert_match 'does not prove this system is affected' "$_html_partial" 'HTML explains CVE limitations'
+_html_empty="$(_render_sample_report empty html)"
+assert_match 'No phase history' "$_html_empty" 'HTML empty history is unknown'
+assert_match 'No individual port records' "$_html_empty" 'HTML explains empty port data'
+assert_match 'No CVE references' "$_html_empty" 'HTML explains missing CVEs'
+assert_match 'All listed steps finished' "$(_render_sample_report complete html)" 'HTML reports successful steps'
+_html_unsafe="$(_render_sample_report unsafe html)"
+assert_match '&lt;script&gt;alert' "$_html_unsafe" 'HTML escapes metadata'
+assert_match '&lt;img src=x onerror=oops&gt; A&amp;B[|]C' "$_html_unsafe" 'HTML escapes service text with pipes'
+assert_match "default-src 'none'" "$_html_unsafe" 'offline report disallows external loads'
+assert_eq 0 "$(grep -Eic '<(img|script|iframe|object|embed|link)[ >]' <<< "$_html_unsafe")" 'no active markup from untrusted text'
+
+_html_failure_test() (
+    local work OUTPUTDIR=.
+    work="$(mktemp -d)" || exit 1
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work" || exit 1
+    echo previous > summary.html
+    _render_html_report() { echo partial; return 1; }
+    if generate_html_report example 0 0; then exit 1; fi
+    [[ "$(cat summary.html)" == previous && ! -e "$(find . -name 'summary.html.*' -print -quit)" ]]
+)
+assert_exit 0 _html_failure_test

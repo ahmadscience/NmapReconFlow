@@ -126,7 +126,7 @@ Results go in a folder named after your target (e.g. `127.0.0.1/`).
 | Open this | What it is |
 |-----------|------------|
 | `summary.md` | **Start here.** Read [What finished?](READING_REPORTS.md#did-the-work-finish) for each step’s outcome and any gaps. |
-| `summary.html` | Optional browser view of the underlying Nmap XML. It does not include the Markdown explanations. |
+| `summary.html` | [Offline browser report](READING_REPORTS.md#read-the-html-report) with step outcomes and explanations. Double-click to open it. |
 | `exports/urls.txt` | Every website found, one per line |
 | `exports/services.csv` | All open ports and software, opens in Excel/LibreOffice/Numbers |
 | `recon/` | Supporting files, such as a list of web URLs |

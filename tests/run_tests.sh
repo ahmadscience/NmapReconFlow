@@ -55,6 +55,7 @@ done
 
 # Source report.sh separately (depends on ui.sh for format_duration)
 source "${SCRIPT_DIR}/lib/report.sh"
+source "${SCRIPT_DIR}/lib/report_html.sh"
 
 # Source recon/export/explore (function defs only; no side effects)
 for _lib in recon export explore wizard; do

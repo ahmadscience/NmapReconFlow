@@ -88,9 +88,9 @@ check "Script scan wrote -oN/-oX/-oG" sh -c "[ -s '${T}/nmap/Script_127.0.0.1.nm
 check "recon recommendations written" [ -f "${T}/nmap/Recon_127.0.0.1.nmap" ]
 check "summary.md has YAML port ${PORT}" grep -q "port: ${PORT}" "${T}/summary.md"
 check "summary.json is valid JSON" sh -c "python3 -I -m json.tool '${T}/summary.json' >/dev/null"
-if command -v xsltproc >/dev/null 2>&1; then
-    check "summary.html rendered" grep -qi '<html' "${T}/summary.html"
-fi
+check "summary.html rendered" grep -qi '<html' "${T}/summary.html"
+check "HTML explains outcomes" grep -q 'Steps finished in this run' "${T}/summary.html"
+check "HTML explains CVEs" grep -q 'A CVE is a public identifier' "${T}/summary.html"
 check "exports/services.csv has ${PORT}" grep -q ",${PORT},\"tcp\"" "${T}/exports/services.csv"
 check "exports/urls.txt has web URL" grep -qx "http://127.0.0.1:${PORT}" "${T}/exports/urls.txt"
 check "exports/host_port.txt" grep -qx "127.0.0.1:${PORT}" "${T}/exports/host_port.txt"

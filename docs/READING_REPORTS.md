@@ -4,9 +4,29 @@ Open the [sample report](../tests/fixtures/Port_testhost.nmap) in another
 tab. It contains a saved example for a fictional host called `testhost`.
 Everything in this lesson is already on the page.
 
+## Read the HTML report
+
+Double-click `summary.html` to open it in your browser. The report works
+offline. You can use **Print** in your browser to print it or save a PDF.
+The file can contain private system information. Review it before sharing.
+
+1. Start at **What finished?** The count includes only steps that finished
+   during this run. If you see **Failed** or **Timed out**, read the
+   explanation in that row. Some information may be missing.
+2. Choose **Port results** to see what was recorded. **Unknown** means
+   that detail was unavailable. An open port alone does not establish a
+   vulnerability.
+3. Choose **CVE references** to see references that need review. Check the
+   source and the system owner's records before drawing conclusions.
+
+On small screens each row becomes a vertical list. The outcome is always
+written out, so you can also read the report in black and white. For a
+technical view, keep the original XML files when available. The HTML summary
+uses the same saved observations and step history as the Markdown report.
+
 ## Did the work finish?
 
-In `summary.md`, start with **What finished?** below the technical header.
+Start with **What finished?** in `summary.html` or below the technical header in `summary.md`.
 For example, a report might say **Steps finished in this run: 1 of 3**.
 
 | Step | Outcome | How to read it |

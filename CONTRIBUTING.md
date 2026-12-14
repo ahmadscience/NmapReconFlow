@@ -14,7 +14,8 @@ lib/ui.sh               Colors, dashboard, nmap progress bar, logging, notificat
 lib/utils.sh            Target validation (IPv4/IPv6/hostname/CIDR), exclusions, ports
 lib/scans.sh            nmap scan phases
 lib/recon.sh            Review-only recommendations
-lib/report.sh           collect_scan_data(), summary.md / summary.json / summary.html
+lib/report.sh           collect_scan_data(), summary.md / summary.json
+lib/report_html.sh      Offline summary.html layout and text escaping
 lib/export.sh           exports/ (CSV, JSONL, URLs, host:port, merged XML/gnmap)
 lib/explore.sh          --explore views and --diff
 lib/wizard.sh           --wizard guided setup (also runs with no args on a terminal)
