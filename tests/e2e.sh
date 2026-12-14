@@ -138,6 +138,27 @@ check "campaign counts are single numbers (no '0\\n0' bug)" sh -c "! grep -qE '^
 printf '127.0.0.1\n' > excl2.txt
 check "excluded single target refused" sh -c "! '${NRF}' -H 127.0.0.1 -t Port -x excl2.txt -o nope >/dev/null 2>&1"
 
+# 6b. A pasted -H list becomes a campaign. Invalid and duplicate entries are
+#     shown before any scan; --no-report still writes the progress record.
+"${NRF}" -H '127.0.0.1, 10.0.0.999 127.0.0.1' -t Port -a --no-report --no-exports \
+    -o listcamp > listcamp.log 2>&1
+rc=$?
+check "pasted -H list exits 0 (rc=${rc})" [ "${rc}" -eq 0 ]
+check "pasted list source label" grep -q 'Target list: command line (-H)' listcamp.log
+check "pasted list preview counts" sh -c "grep -q 'Entries read: 3' listcamp.log && grep -q 'Accepted: 1' listcamp.log && grep -q 'Rejected: 1' listcamp.log && grep -q 'Duplicates removed: 1' listcamp.log"
+check "pasted list names the bad entry" grep -q '10.0.0.999' listcamp.log
+LC="$(ls -d listcamp/campaign_*/ 2>/dev/null | head -n 1)"
+check "pasted list ran the valid target" grep -q '| 127.0.0.1 | done |' "${LC}campaign_summary.md"
+check "--no-report still writes progress.md" [ -f "${LC}127.0.0.1/progress.md" ]
+check "progress.md is not called a report" grep -q 'This file is written while the run is in progress' "${LC}127.0.0.1/progress.md"
+
+# 6c. Offline preview of a list: counts only, no DNS, no files.
+"${NRF}" --dry-run -H '127.0.0.1, 10.0.0.999' -t Port -o dryout > dry_list.log 2>&1
+check "dry-run list exits 0" [ $? -eq 0 ]
+check "dry-run list counts entries" grep -q '1 accepted, 1 rejected' dry_list.log
+check "dry-run list creates nothing" [ ! -e dryout ]
+check "dry-run list does not expand ranges or resolve names" sh -c "! grep -q 'Nmap scan report' dry_list.log"
+
 # 7. Signals: TERM stops the run and leaves no nmap behind
 "${NRF}" -H 127.0.0.1 -t Full -a --profile stealth -o sigtest > sig.log 2>&1 &
 SIG_PID=$!
@@ -147,6 +168,28 @@ wait "${SIG_PID}" 2>/dev/null
 sleep 3
 check "TERM leaves no orphaned nmap" sh -c "! ps -A -o args | grep -v grep | grep -q 'nmap.*sigtest\\|nmap.*Full_127.0.0.1'"
 check "stealth profile accepted by nmap (scan-delay in ms)" sh -c "! grep -q 'QUITTING' sig.log"
+check "TERM writes progress.md" [ -f sigtest/progress.md ]
+check "TERM leaves the phase marked running" grep -q 'Full=running' sigtest/.nmapReconFlow.state
+check "TERM keeps the unfinished nmap output" [ -f sigtest/nmap/Full_127.0.0.1.nmap ]
+check "TERM snapshot is honest about unfinished work" sh -c "grep -q 'Started, no finish recorded' sigtest/progress.md && grep -q 'partial' sigtest/progress.md"
+
+before_sig="$(find sigtest -type f -exec cksum {} + | LC_ALL=C sort)"
+"${NRF}" --recover sigtest > recover_sig.log 2>&1
+check "recover interrupted run exits 1" [ $? -eq 1 ]
+check "recover names the unfinished phase" grep -q 'Full .*started, no finish recorded' recover_sig.log
+check "recover reports partial output" grep -q 'Partial nmap files' recover_sig.log
+check "recover suggests the exact resume command" grep -q 'To continue: nmapReconFlow.sh -H 127.0.0.1 -t Full -o sigtest --resume' recover_sig.log
+check "recover did not change the interrupted folder" [ "${before_sig}" = "$(find sigtest -type f -exec cksum {} + | LC_ALL=C sort)" ]
+
+# 7b. Resuming an interrupted phase keeps the unfinished output as evidence.
+"${NRF}" -H 127.0.0.1 -t Full -a --profile stealth --resume -o sigtest > sigresume.log 2>&1 &
+RESUME_PID=$!
+sleep 3
+kill -TERM "${RESUME_PID}" 2>/dev/null
+wait "${RESUME_PID}" 2>/dev/null
+sleep 1
+check "resume kept the unfinished nmap output as .partial" sh -c "ls sigtest/nmap/*.partial.* >/dev/null 2>&1"
+check "resume announced the kept file" grep -q 'Kept incomplete output as' sigresume.log
 
 # 8. UDP scan. Needs root; the Debian and Kali CI containers run as root,
 #    Ubuntu and macOS runners do not. Localhost UDP is fast.
@@ -165,10 +208,24 @@ fi
 #     does not own: the web server started at the top must still answer.
 check "unrelated web server still alive after signal/UDP tests" http_alive "${PORT}"
 
+# 9. Recovery of a complete run is read-only and exits 0.
+before_rec="$(find "${LC}127.0.0.1" -type f -exec cksum {} + | LC_ALL=C sort)"
+"${NRF}" --recover "${LC}127.0.0.1" > recover_ok.log 2>&1
+check "recover complete run exits 0" [ $? -eq 0 ]
+check "recover complete run says every step finished" grep -q 'every recorded step finished' recover_ok.log
+check "recover complete run writes nothing" [ "${before_rec}" = "$(find "${LC}127.0.0.1" -type f -exec cksum {} + | LC_ALL=C sort)" ]
+check "recover unreadable folder exits 2" sh -c "'${NRF}' --recover does-not-exist >recover_bad.log 2>&1; [ \$? -eq 2 ]"
+
 # 10. --explore with no view on a non-terminal prints the summary and exits
 #     (the menu itself opens only on a TTY; it is unit-tested in test_export.sh).
 printf '' | "${NRF}" --explore "${T}" > explore_default.out 2>/dev/null
 check "--explore with no view prints summary on non-tty" grep -q '127.0.0.1' explore_default.out
+
+# 11. Real-terminal prompts and live controls. A pipe cannot test /dev/tty, so
+#     this runs the script under a pseudo-terminal against the same localhost
+#     server. It also proves pause/resume of the real nmap process group.
+check "real pty: campaign, resume and live controls" \
+    python3 -I "${ROOT}/tests/test_pty.py"
 
 echo
 printf '# e2e: %d passed, %d failed\n' "${pass}" "${fail}"

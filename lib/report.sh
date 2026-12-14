@@ -47,11 +47,51 @@ yaml_escape() {
     printf '"%s"' "$val"
 }
 
+# Evidence labels. Keep the values stable: reports and JSON are read by tools.
+#   observation:      confirmed (state exactly open) or uncertain
+#   service_evidence: probe (version text), port_table (name only) or none
+state_evidence() {
+    case "$1" in
+        open) printf 'confirmed' ;;
+        *)    printf 'uncertain' ;;
+    esac
+}
+
+service_evidence() {
+    local service="$1" version="$2"
+    if [ -z "$service" ] || [ "$service" = "unknown" ]; then
+        printf 'none'
+    elif [ -n "$version" ]; then
+        printf 'probe'
+    else
+        printf 'port_table'
+    fi
+}
+
+# JSON objects for recorded speed changes (see lib/control.sh).
+_json_speed_changes() {
+    local first=true epoch iso phase event detail from to
+    [ -s "${PROGRESS_EVENTS_FILE:-.nmapReconFlow.events}" ] || return 0
+    while IFS='|' read -r epoch iso phase event detail; do
+        [ "$phase" = "run" ] && [ "$event" = "speed" ] || continue
+        from="${detail#*from=}"; from="${from%%;*}"
+        to="${detail#*to=}"; to="${to%%;*}"
+        $first && first=false || printf ',\n'
+        printf '    {\n      "time": "%s",\n      "from": "%s",\n      "to": "%s"\n    }' \
+            "$(json_escape "$iso")" "$(json_escape "$from")" "$(json_escape "$to")"
+    done < "${PROGRESS_EVENTS_FILE:-.nmapReconFlow.events}"
+}
+
 generate_json_report() {
     local host="$1"
     local scan_date="$2"
     local duration="$3"
     local json_file="summary.json"
+    local json_tmp
+    json_tmp="$(mktemp "./${json_file}.XXXXXX")" || {
+        log_error "Cannot create a temporary JSON report. Check folder permissions."
+        return 1
+    }
 
     # Use nameref arrays passed via global scope
     local first=true
@@ -66,6 +106,7 @@ generate_json_report() {
         printf '  "scan_duration_seconds": %d,\n' "${duration}"
         printf '  "scan_type": "%s",\n' "$(json_escape "${TYPE}")"
         printf '  "scan_profile": "%s",\n' "$(json_escape "${SCAN_PROFILE:-normal}")"
+        printf '  "last_progress_saved": "%s",\n' "$(json_escape "$(progress_last_saved)")"
 
         # Ports array
         printf '  "ports": [\n'
@@ -79,6 +120,8 @@ generate_json_report() {
             printf '      "state": "%s",\n' "$(json_escape "${state}")"
             printf '      "service": "%s",\n' "$(json_escape "${service}")"
             printf '      "version": "%s",\n' "$(json_escape "${ver}")"
+            printf '      "observation": "%s",\n' "$(state_evidence "${state}")"
+            printf '      "service_evidence": "%s",\n' "$(service_evidence "${service}" "${ver}")"
             printf '      "discovered_in": "%s"\n' "$(json_escape "${source}")"
             printf '    }'
         done
@@ -113,6 +156,11 @@ generate_json_report() {
         done
         printf '\n  ],\n'
 
+        # Speed changes
+        printf '  "speed_changes": [\n'
+        _json_speed_changes
+        printf '\n  ],\n'
+
         # Phases array
         printf '  "phases": [\n'
         first=true
@@ -132,7 +180,16 @@ generate_json_report() {
         printf '\n  ]\n'
 
         printf '}\n'
-    } > "${json_file}"
+    } > "${json_tmp}" || {
+        rm -f "${json_tmp}" 2>/dev/null
+        log_error "Could not write ${json_file}. The previous file was kept."
+        return 1
+    }
+    if ! mv -f "${json_tmp}" "${json_file}" 2>/dev/null; then
+        rm -f "${json_tmp}" 2>/dev/null
+        log_error "Could not replace ${json_file}. The previous file was kept."
+        return 1
+    fi
 
     printf "${GREEN}JSON report saved to: ${OUTPUTDIR}/${json_file}${NC}\n"
 }
@@ -261,6 +318,7 @@ report_phase_detail() {
     case "$status" in
         done)
             meaning='Finished'
+            [ -z "${PHASE_NOTE[$phase]:-}" ] || meaning="Finished: ${PHASE_NOTE[$phase]}"
             [[ "$phase" != Recon ]] || meaning='Suggestions prepared for review only' ;;
         error) meaning='Failed. Any saved results may be partial.' ;;
         timeout) meaning='Time limit reached. Results may be partial.' ;;
@@ -268,6 +326,8 @@ report_phase_detail() {
             case "${PHASE_NOTE[$phase]:-}" in
                 resumed) meaning='Previously completed. No fresh result.' ;;
                 'needs root') meaning='Skipped because permission was unavailable.' ;;
+                'discovery did not run') meaning='Skipped because no discovery result was available.' ;;
+                'UDP discovery did not finish') meaning='Skipped because UDP discovery did not finish.' ;;
                 *) meaning='Skipped. No new result from this step.' ;;
             esac ;;
         running) meaning='No finish was recorded.' ;;
@@ -324,6 +384,28 @@ generate_report() {
     declare -a vuln_lines=()
     collect_scan_data "${host}"
 
+    local confirmed=0 uncertain=0 probe=0 port_table=0 not_identified=0
+    local line obs sev _port _proto state service ver source
+    if [ "${#all_port_lines[@]}" -gt 0 ]; then
+        for line in "${all_port_lines[@]}"; do
+            IFS='|' read -r _port _proto state service ver source <<< "$line"
+            obs="$(state_evidence "${state}")"
+            sev="$(service_evidence "${service}" "${ver}")"
+            if [ "$obs" = "confirmed" ]; then confirmed=$((confirmed + 1)); else uncertain=$((uncertain + 1)); fi
+            case "$sev" in
+                probe)      probe=$((probe + 1)) ;;
+                port_table) port_table=$((port_table + 1)) ;;
+                *)          not_identified=$((not_identified + 1)) ;;
+            esac
+        done
+    fi
+
+    local report_tmp
+    report_tmp="$(mktemp "./${report_file}.XXXXXX")" || {
+        log_error "Cannot create a temporary report. Check folder permissions."
+        return 1
+    }
+
     # --- Write the report ---
     {
         # YAML front matter
@@ -335,6 +417,7 @@ generate_report() {
         echo "scan_duration_seconds: ${duration}"
         echo "scan_type: $(yaml_escape "${TYPE}")"
         echo "scan_profile: $(yaml_escape "${SCAN_PROFILE:-normal}")"
+        echo "last_progress_saved: $(yaml_escape "$(progress_last_saved)")"
         echo "ports:"
         for line in "${all_port_lines[@]}"; do
             IFS='|' read -r port proto state service ver source <<< "$line"
@@ -343,6 +426,8 @@ generate_report() {
             echo "    state: $(yaml_escape "${state}")"
             echo "    service: $(yaml_escape "${service}")"
             echo "    version: $(yaml_escape "${ver}")"
+            echo "    observation: $(state_evidence "${state}")"
+            echo "    service_evidence: $(service_evidence "${service}" "${ver}")"
             echo "    discovered_in: ${source}"
         done
         if [ ${#vuln_lines[@]} -gt 0 ]; then
@@ -364,6 +449,12 @@ generate_report() {
             echo "    status: ${status}"
             echo "    duration_seconds: ${dur}"
         done
+        if declare -F progress_has_speed_changes >/dev/null 2>&1 && progress_has_speed_changes; then
+            echo "speed_changes:"
+            progress_speed_yaml "  "
+        else
+            echo "speed_changes: []"
+        fi
         echo "phases:"
         for phase in "${SCAN_PHASES[@]}"; do
             local pstatus="${PHASE_STATUS[$phase]:-pending}"
@@ -386,9 +477,21 @@ generate_report() {
         echo "**OS Detection:** ${osType:-unknown}  "
         echo "**Scan Type:** ${TYPE}  "
         echo "**Scan Profile:** ${SCAN_PROFILE:-normal}  "
+        echo "**Last progress saved:** $(progress_last_saved)  "
         echo ""
 
         report_phase_summary
+        echo "## Discovery and service identification"
+        echo
+        echo "Discovery asks which ports answer. Service identification asks which software uses a port that discovery confirmed."
+        echo "A step can finish without finding anything. That is different from a step that failed or did not run."
+        echo
+        printf '**Confirmed open ports: %d. Uncertain port states: %d.**\n\n' "${confirmed:-0}" "${uncertain:-0}"
+        printf '**Service identified by a probe: %d. Name from the port number only (a guess): %d. Not identified: %d.**\n\n' \
+            "${probe:-0}" "${port_table:-0}" "${not_identified:-0}"
+        echo "A port that is not listed was not checked during this run, or it did not answer. This is not the same as closed."
+        echo "A service name without version text can come from the port number alone. Treat it as a guess until a probe confirms it."
+        echo
         echo "## What do the results mean?"
         echo
         echo "An open port means a service was reachable at the time of observation."
@@ -408,11 +511,11 @@ generate_report() {
         if [ ${#all_port_lines[@]} -gt 0 ]; then
             echo "## Recorded port states"
             echo ""
-            echo "| Port | Proto | State | Service | Version | Discovered In |"
-            echo "|------|-------|-------|---------|---------|---------------|"
+            echo "| Port | Proto | State | Service | Version | Discovered In | Observation | Service evidence |"
+            echo "|------|-------|-------|---------|---------|---------------|-------------|------------------|"
             for line in "${all_port_lines[@]}"; do
                 IFS='|' read -r port proto state service ver source <<< "$line"
-                echo "| ${port} | ${proto} | ${state} | ${service} | ${ver} | ${source} |"
+                echo "| ${port} | ${proto} | ${state} | ${service} | ${ver} | ${source} | $(state_evidence "${state}") | $(service_evidence "${service}" "${ver}") |"
             done
             echo ""
 
@@ -433,6 +536,17 @@ generate_report() {
                 [ -n "$found_ports" ] && echo "- **${slabel}**: ${found_ports}"
             done
             echo ""
+        fi
+
+        if declare -F progress_has_speed_changes >/dev/null 2>&1 && progress_has_speed_changes; then
+            echo "## Speed changes"
+            echo
+            echo "A change applies to the next scan step. A step that is already running keeps its rate."
+            echo
+            echo "| Time | From | To |"
+            echo "|------|------|----|"
+            progress_speed_markdown
+            echo
         fi
 
         # Vulnerability Findings
@@ -497,7 +611,16 @@ generate_report() {
             done < <(find recon -type f 2>/dev/null | LC_ALL=C sort)
         fi
 
-    } > "${report_file}"
+    } > "${report_tmp}" || {
+        rm -f "${report_tmp}" 2>/dev/null
+        log_error "Could not write ${report_file}. The previous file was kept."
+        return 1
+    }
+    if ! mv -f "${report_tmp}" "${report_file}" 2>/dev/null; then
+        rm -f "${report_tmp}" 2>/dev/null
+        log_error "Could not replace ${report_file}. The previous file was kept."
+        return 1
+    fi
 
     printf "${GREEN}Report saved to: ${OUTPUTDIR}/${report_file}${NC}\n"
 

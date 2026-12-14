@@ -2,9 +2,11 @@
 
 ## 3.0.0-dev
 
-See the [roadmap](ROADMAP.md) for pending work. This version still uses
-one host per line. Phase completion records do not provide automatic
-crash recovery or live pause and resume.
+This development version adds flexible target input, separate discovery and
+service identification, incremental progress, read-only recovery, resume
+confirmation, live pause/continue and runtime speed controls. The
+[roadmap](ROADMAP.md#limits-and-known-limits) lists the remaining limits. No
+release has been published yet.
 
 ### Upgrading from 2.x
 
@@ -26,7 +28,17 @@ This development version includes breaking changes. No release has been publishe
 - Campaign reports distinguish **Unknown** from zero. In the YAML header,
   unavailable counts are now `null`. Consumers should allow missing values.
   Individual report headers now include port states. Only explicit
-  `open` rows count toward the campaign total.
+  `open` rows count toward the campaign total. Service identification uses the
+  same rule: `open|filtered` is not probed.
+- Report additions are additive. Existing numbering moved from 6 to 8 phases
+  for `All` because `Service` and `UDP_Service` were added. Consumers of
+  `Steps finished in this run` should expect the new counts.
+- `summary.md` and `summary.json` are replaced atomically; a failed write keeps
+  the previous file. Incomplete raw nmap files are preserved with a
+  `.partial.<timestamp>` suffix.
+- Live controls need a terminal and are off in autopilot, pipes and parallel
+  campaigns. Ctrl+C and `q` stop; they are not a pause. Recovery reads saved
+  records only and cannot restore unwritten data.
 - Use `--wizard` alone. Mixed options now stop before prompting so the wizard cannot discard safety flags.
 - Local configs now require explicit selection with `-c ./nmapReconFlow.conf`.
   Settings use literal values. Invalid settings and missing explicit files stop
@@ -39,6 +51,52 @@ This development version includes breaking changes. No release has been publishe
 
 
 ### Added
+- **Pasted target lists.** `-H` accepts commas, spaces and newlines. One entry
+  keeps the single-target path; more entries show a campaign preview before any
+  scan. The preview lists accepted entries by kind, rejected entries with a
+  specific reason, duplicates, exclusions and range sizes. `-f` uses the same
+  parser. Declining the `[Y/n]` question creates no campaign folder. `--dry-run`
+  shows the parse summary only: no DNS, no range expansion and no files.
+- **Discovery before service identification.** `Full` and `UDP` are discovery
+  phases. New `Service` and `UDP_Service` phases probe only ports recorded as
+  exactly `open`; `open|filtered` is reported as uncertain and is not probed.
+  File names `Full_Extra_*` and `UDP_Extra_*` remain. The dashboard groups
+  phases into Discovery, Service identification and Review.
+- **Evidence fields in reports.** Markdown, HTML, JSON and YAML now add
+  `observation` (`confirmed`/`uncertain`) and `service_evidence`
+  (`probe`/`port_table`/`none`), plus a Discovery and service identification
+  section. CSV and JSONL exports are unchanged. An unlisted port is described as
+  unchecked, not closed; a port-number service name is described as a guess.
+- **Incremental progress.** `.nmapReconFlow.state` gains `Phase=running` and
+  `# <epoch> <ISO-UTC>` comments. A new append-only
+  `.nmapReconFlow.events` records run start/stop, phase start/end/skip, pause,
+  resume and speed changes. `progress.md` is rewritten atomically with the
+  target, type, profile, state, last saved time, stage/phase table, unfinished
+  steps, a control-change history and a capped file inventory with
+  complete/partial states. Control changes are also kept as state-file comments.
+  It is written even with `--no-report`. `summary.md` and `summary.json` writes are now
+  atomic. Incomplete nmap output is moved to `<name>.partial.<timestamp>`
+  before a rescan instead of being deleted.
+- **Read-only recovery.** `--recover <DIR>` inspects a target or campaign
+  folder without scanning or writing. It shows the last saved time, each
+  phase's outcome, saved files with complete/partial states, whether resuming
+  is possible and the exact command. Exit codes: 0 complete, 1 unfinished or
+  uncertain, 2 cannot read. Older records without times say so.
+- **Resume preview.** `--resume` shows the recovery summary and asks `[y/N]`
+  on a terminal before any new network call, output folder or run log. `-a` or
+  piped input prints the preview and continues. Declining exits 2 and changes
+  nothing. Finished phases are reused. Campaign resume remains per target.
+- **Live controls.** On a terminal (not autopilot, not piped, not a parallel
+  campaign), `p` pauses the scan group and its time limit, `c` continues,
+  `1`/`2`/`3` change speed, `?` shows help and `q` stops with status 130.
+  Paused time is excluded from timeouts. If the terminal closes while paused,
+  the reader auto-resumes. `LIVE_CONTROLS=true|false` controls the feature.
+- **Runtime speed.** A speed key sets `SCAN_PROFILE` and the four nmap knobs
+  explicitly, records old and new values with a timestamp, and shows the change
+  in the header, dashboard, events, `progress.md` and additive
+  `speed_changes:` YAML. The change applies to the next nmap step; a running
+  nmap keeps its rate. The timing, retry, rate and scan-delay knobs are passed
+  to every nmap step, so a speed change fully applies to the next step.
 - [HTML reports](docs/READING_REPORTS.md#read-the-html-report) explain step
   outcomes, uncertain port states and CVE references. The standalone page
   replaces the earlier XML transformation and works with partial results.
@@ -71,6 +129,18 @@ This development version includes breaking changes. No release has been publishe
   gowitness for retired features. Existing installations are left untouched.
 
 ### Tests / CI
+- New unit suites cover target parsing and every rejection reason, progress
+  snapshots and partial-file preservation, pause/resume process state and speed
+  keys, and recovery of complete, interrupted, failed, old, torn and campaign
+  records. The suite now has 441 tests.
+- E2E adds a pasted-list campaign with an invalid and a duplicate entry, its
+  preview text, offline list preview, TERM leaving `running` plus `progress.md`,
+  read-only `--recover` exit codes, and `.partial` evidence on resume.
+- A pseudo-terminal test drives the real script for the campaign prompt (accept,
+  decline, empty list), the `--resume` prompt (N and y), and the live controls
+  `p`/`c`/`1`/`2`/`3`/`?`/`q`. It checks exit codes, no folder on decline, a
+  stopped and continued nmap process group, the next step's new speed, and the
+  pause/resume/speed/stop records in events, state and `progress.md`.
 - Offline tests cover report copies, missing summaries, interrupted
   copies, duplicate filenames, unsafe links and invalid destinations.
 - The build checks shell syntax and fails on unsuppressed ShellCheck warnings.

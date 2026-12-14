@@ -44,6 +44,7 @@ assert_eq "false" "$REPORT_HTML" "set_defaults: REPORT_HTML defaults to false"
 assert_eq "false" "$RUN_BRUTE" "set_defaults: RUN_BRUTE defaults to false"
 assert_eq "slack" "$NOTIFY_STYLE" "set_defaults: NOTIFY_STYLE defaults to slack"
 assert_eq "" "$NOTIFY_WEBHOOK" "set_defaults: NOTIFY_WEBHOOK empty by default"
+assert_eq "true" "$LIVE_CONTROLS" "set_defaults: LIVE_CONTROLS defaults to true"
 
 # --- send_notification: no-op when webhook unset ---
 NOTIFY_WEBHOOK=""
@@ -73,6 +74,19 @@ _profile_knobs() {
 assert_eq "2:100:2:200"  "$(_profile_knobs stealth)"    "apply_scan_profile: stealth tuning"
 assert_eq "4:500:1:20"   "$(_profile_knobs normal)"     "apply_scan_profile: normal tuning"
 assert_eq "5:5000:1:5"   "$(_profile_knobs aggressive)" "apply_scan_profile: aggressive tuning"
+
+# --- set_speed_profile: explicit values, used by the live speed keys ---
+_speed_knobs() {
+    (
+        set_speed_profile "$1" 2>/dev/null
+        printf '%s:%s:%s:%s:%s' "${SCAN_PROFILE}" "${NMAP_TIMING}" "${NMAP_MAX_RATE}" \
+            "${NMAP_MAX_RETRIES}" "${NMAP_MAX_SCAN_DELAY}"
+    )
+}
+assert_eq "stealth:2:100:2:200" "$(_speed_knobs stealth)" "set_speed_profile: stealth tuning"
+assert_eq "normal:4:500:1:20" "$(_speed_knobs normal)" "set_speed_profile: normal tuning"
+assert_eq "aggressive:5:5000:1:5" "$(_speed_knobs aggressive)" "set_speed_profile: aggressive tuning"
+assert_exit 1 set_speed_profile bogus
 
 # --- apply_scan_profile: explicit knob overrides the profile ---
 assert_eq "7:100:2:200" "$(
@@ -113,6 +127,14 @@ if command -v nmap >/dev/null 2>&1; then
     _dd="$(find_nmap_datadir)"
     assert_eq "true" "$([ -d "${_dd}/scripts" ] && echo true || echo false)" "find_nmap_datadir: has scripts/ (${_dd})"
 fi
+
+# --- _read_settings accepts LIVE_CONTROLS ---
+_settings_file="$(mktemp)"
+printf '%s\n' 'LIVE_CONTROLS=true' > "$_settings_file"
+LIVE_CONTROLS=false
+_read_settings < "$_settings_file" 2>/dev/null
+assert_eq "true" "$LIVE_CONTROLS" "_read_settings: LIVE_CONTROLS is accepted"
+rm -f "$_settings_file"
 
 # --- resolve_privilege: root needs no sudo prefix ---
 if [ "$(id -u)" = "0" ]; then

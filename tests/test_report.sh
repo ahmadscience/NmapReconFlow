@@ -68,8 +68,12 @@ _render_sample_report() (
             PHASE_STATUS[Port]=done
             PHASE_STATUS[Script]=error
             PHASE_STATUS[Full]=timeout
+            PHASE_STATUS[Service]=skipped
+            PHASE_NOTE[Service]='discovery did not run'
             PHASE_STATUS[UDP]=skipped
             PHASE_NOTE[UDP]='needs root'
+            PHASE_STATUS[UDP_Service]=skipped
+            PHASE_NOTE[UDP_Service]='needs root'
             PHASE_STATUS[Vulns]=skipped
             PHASE_NOTE[Vulns]=resumed
             cp "$SCRIPT_DIR/tests/fixtures/Port_testhost.nmap" nmap/Port_testhost.nmap
@@ -89,12 +93,19 @@ _render_sample_report() (
     fi
 )
 _report_partial="$(_render_sample_report partial)"
-assert_match 'Steps finished in this run: 1 of 6' "$_report_partial" 'report counts only newly completed phases'
+assert_match 'Steps finished in this run: 1 of 8' "$_report_partial" 'report counts only newly completed phases'
 assert_match 'Script .*Failed' "$_report_partial" 'failed phase is named'
 assert_match 'Full .*Time limit reached' "$_report_partial" 'timeout is explained'
+assert_match 'Service .*no discovery result' "$_report_partial" 'skipped service step explains missing discovery'
 assert_match 'UDP .*permission was unavailable' "$_report_partial" 'permission skip is explained'
+assert_match 'UDP_Service .*permission was unavailable' "$_report_partial" 'UDP service skip is explained'
 assert_match 'Vulns .*Previously completed' "$_report_partial" 'prior completion is distinguished from new work'
 assert_match 'Recon .*Completion is unknown' "$_report_partial" 'pending is unknown'
+assert_match '## Discovery and service identification' "$_report_partial" 'report separates discovery from identification'
+assert_match 'Confirmed open ports: 3. Uncertain port states: 1' "$_report_partial" 'report counts confirmed and uncertain states'
+assert_match 'Name from the port number only \(a guess\): 4' "$_report_partial" 'report labels port-table service names as guesses'
+assert_match 'This is not the same as closed' "$_report_partial" 'unlisted ports are not called closed'
+assert_match '[|] Observation [|] Service evidence [|]' "$_report_partial" 'port table shows the evidence columns'
 assert_match 'CVE-2000-1234 .*CVE lookup' "$_report_partial" 'show reference source instead of a diagnosis'
 assert_match 'does not prove this system is affected' "$_report_partial" 'CVE limits explained'
 _report_empty="$(_render_sample_report empty)"
@@ -106,8 +117,13 @@ assert_match 'open or filtered [|] domain' "$_report_partial" 'compound states d
 
 # The browser report works with incomplete data and without XML.
 _html_partial="$(_render_sample_report partial html)"
-assert_match 'Steps finished in this run: 1 of 6' "$_html_partial" 'HTML counts only fresh completions'
+assert_match 'Steps finished in this run: 1 of 8' "$_html_partial" 'HTML counts only fresh completions'
 assert_match 'Failed: 1. Timed out: 1' "$_html_partial" 'HTML names distinct failure counts'
+assert_match 'Skipped because no discovery result' "$_html_partial" 'HTML explains a service skip'
+assert_match 'Confirmed open ports: 3. Uncertain port states: 1' "$_html_partial" 'HTML counts confirmed and uncertain states'
+assert_match 'Port number only \(a guess\)' "$_html_partial" 'HTML labels port-table names as guesses'
+assert_match 'Discovery and service identification' "$_html_partial" 'HTML separates discovery from identification'
+assert_match 'This is not the same as closed' "$_html_partial" 'HTML does not call unlisted ports closed'
 assert_match '>Failed</span>' "$_html_partial" 'HTML labels failures in text'
 assert_match '>Timed out</span>' "$_html_partial" 'HTML labels timeouts'
 assert_match 'permission was unavailable' "$_html_partial" 'HTML explains permission skips'

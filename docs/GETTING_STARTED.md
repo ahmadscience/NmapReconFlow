@@ -16,7 +16,8 @@ single row for port 443. No administrator access or configuration is needed.
 You give NmapReconFlow a target (an IP address or a website name). It then:
 
 1. finds which **ports** are open (the "doors" a computer has open to the network),
-2. works out what **software** is running behind each door, and its version,
+2. works out what **software** is running behind each open door, and its version,
+   in a separate service-identification step,
 3. looks up **known vulnerabilities (CVEs)** for that software,
 4. can save follow-up suggestions for review,
 5. writes a **report** you can read, and files other tools can use.
@@ -117,6 +118,38 @@ Running: nmapReconFlow.sh -H 127.0.0.1 -t Script -a --html
 Next time you can type that command directly and skip the questions.
 `nmapReconFlow --wizard` starts the guided setup again any time.
 
+### Scan several targets at once
+
+Paste a list after `-H`, or use `-f` with a file. Commas, spaces and newlines
+all separate entries.
+
+```bash
+nmapReconFlow -H "10.10.10.5, 10.10.10.6 10.10.10.7" -t Port
+nmapReconFlow -f targets.txt -t Script -a
+```
+
+Before any scan, it shows how many entries it read, which ones it accepted,
+which ones it rejected and why, and which duplicates it removed. On a terminal
+it asks `Continue with N targets? [Y/n]`; answer `n` and no folder is created.
+With `-a` or piped input it prints the preview and continues. Answering `n`
+exits 2. An empty list, or a list with no valid target, exits 1. Neither
+creates a campaign folder. Only scan systems you own or have permission to test.
+
+### Pause, continue and change speed
+
+On a terminal, while a scan runs:
+
+| Key | Action |
+|-----|--------|
+| `p` | Pause. The scan and its time limit freeze; saved files are unchanged. |
+| `c` | Continue. |
+| `1` / `2` / `3` | Stealth / normal / aggressive. The change applies to the next nmap step. |
+| `?` | Show the keys and the cost of each speed. |
+| `q` | Stop. The current step stays unfinished and saved files are kept. |
+
+Controls need a real terminal. They are off with `-a`, when input is piped and
+for parallel campaigns (`-P 2` or more). `Ctrl+C` is a stop, not a pause.
+
 ---
 
 ## Step 3: Look at the results
@@ -158,11 +191,11 @@ It shows a summary and a menu. Type a number and press Enter:
 |------------------|--------------|------|-------------|
 | `Port` | Finds open ports | ~15 s | You want a quick look |
 | `Script` | Ports + software versions | ~5 min | **Good default** |
-| `Full` | All 65,535 ports | ~5-10 min | Things might hide on unusual ports |
+| `Full` | All 65,535 ports; software details follow on the open extras | ~5-10 min | Things might hide on unusual ports |
 | `Vulns` | Looks up known vulnerabilities | ~5-15 min | You want to know what's exploitable |
 | `Recon` | Standard scan + suggestions for review | varies | Websites and services to dig into |
 | `All` | Everything, including UDP | ~20-30 min | You want the full picture and can wait |
-| `UDP` | UDP ports (needs `sudo`) | ~5 min | DNS, SNMP and similar services |
+| `UDP` | UDP ports (needs `sudo`); details on the open extras | ~5 min | DNS, SNMP and similar services |
 | `Network` | Finds live machines on the network | ~15 s | You don't know what's on the network yet |
 
 ---
@@ -176,7 +209,8 @@ nmapReconFlow -H 10.10.10.5 -t All -a
 # Same, with a browser-friendly report
 nmapReconFlow -H 10.10.10.5 -t All -a --html
 
-# Several targets: put one per line in targets.txt
+# Several targets: paste a list, or put them in targets.txt
+nmapReconFlow -H "10.10.10.5, 10.10.10.6 10.10.10.7" -t Port -a
 nmapReconFlow -f targets.txt -t Script -a
 
 # A whole network range
@@ -205,6 +239,34 @@ nmapReconFlow -H 10.10.10.5 -t All --dry-run
 
 ---
 
+## If a run stops
+
+Keep the folder. Ask what happened without changing anything:
+
+```bash
+nmapReconFlow --recover results/10.10.10.5
+```
+
+It shows the last saved time, each step's outcome, complete or partial nmap
+files, and whether you can continue. Exit code 0 means every recorded step
+finished, 1 means something is unfinished or uncertain, and 2 means the folder
+cannot be read. `progress.md` in the same folder shows the same facts during
+and after a run.
+
+To continue, use the same command plus `--resume`:
+
+```bash
+nmapReconFlow -H 10.10.10.5 -t Script --resume
+```
+
+It shows what will run again and asks `[y/N]` on a terminal before contacting
+the target. Finished steps are reused. An unfinished nmap file is kept as
+`<name>.partial.<timestamp>`. Recovery reads saved records only; it cannot
+restore data that was never written. For a campaign, resume each target
+separately with `-H <host> -t <type> -o <campaign>/<target> --resume`.
+
+---
+
 ## Troubleshooting
 
 If the program stopped unexpectedly, [save a private copy of existing results](RESULTS.md#save-a-copy-after-an-interruption) before reusing the folder.
@@ -224,8 +286,9 @@ and open `RECOVERY.txt` to see which files were saved.
 | `Host is likely running ...` looks wrong | It's a guess from network behaviour; the script scan's result is more reliable |
 | No open ports found | The target may be off, or blocking scans: try `-t Full`, check the IP, check your VPN |
 | The program stopped unexpectedly | Keep the folder. [Copy the saved files](RESULTS.md#save-a-copy-after-an-interruption). A phase that had not finished may have only partial results. |
-| Some list entries are missing | A comma-separated line can be rejected as a single invalid entry. The current format is one entry per line. |
-| I cannot find pause or speed controls | Live controls are [planned](../ROADMAP.md). Stopping a run interrupts it. |
+| A pasted target was rejected | Read the reason in the preview (for example `host:port` or `http://`). Fix that entry and run again. Commas, spaces and newlines are all valid separators. |
+| I cannot find pause or speed controls | They need a terminal and are off with `-a`, pipes and parallel campaigns. Check that the header shows the key line, or run without `-a` in a normal terminal. |
+| `--recover` exits 1 | Something is unfinished, failed, skipped or uncertain. Read the listed steps and partial files. Use `--resume` only if you intend to contact the target again. |
 | The Script/Standard scan takes ~2 minutes on one port | Normal: nmap couldn't recognise the software there, so it tries all ~30 of its identification probes and waits a few seconds for each. Recognised services take seconds |
 
 More detail: [PLATFORMS.md](PLATFORMS.md) (setup and troubleshooting per
@@ -247,5 +310,8 @@ system), [RESULTS.md](RESULTS.md) (explore and diff),
 | **TCP / UDP** | Two kinds of network traffic. Most services use TCP; some (DNS, SNMP) use UDP. |
 | **Autopilot (`-a`)** | Run everything without asking questions. |
 | **Profile** | Speed setting: `stealth` (slow, quiet), `normal`, `aggressive` (fast, loud). |
-| **Campaign** | Scanning several targets in one go (`-f targets.txt`). |
+| **Campaign** | Scanning several targets in one go (`-H "a, b"` or `-f targets.txt`). |
+| **Progress file** | `progress.md`, a plain-text snapshot of what started, finished or was skipped. |
+| **Recovery** | A read-only check of saved records with `--recover`. It does not scan or restore unwritten data. |
+| **Resume** | Continuing with `--resume`. Finished steps are reused; it asks before new traffic. |
 | **nmap** | The scanner NmapReconFlow is built on. |

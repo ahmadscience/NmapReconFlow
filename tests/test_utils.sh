@@ -132,6 +132,33 @@ assert_eq "22,80,443,8080,9090" "$(_ports_from_files "${TEST_DIR}/fixtures/Port_
 assert_eq "" "$(_ports_from_files "${TEST_DIR}/fixtures/UDP_empty.nmap")" "_ports_from_files: no open ports"
 assert_eq "" "$(_ports_from_files /nonexistent/file.nmap)" "_ports_from_files: missing file"
 
+# --- _ports_from_files: open|filtered is uncertain, never probed ---
+_udp_filtered="$(mktemp)"
+printf '%s\n' 'PORT STATE SERVICE' '53/udp open|filtered domain' '67/udp open|filtered dhcps' '22/tcp open ssh' > "$_udp_filtered"
+assert_eq "22" "$(_ports_from_files "$_udp_filtered")" "_ports_from_files: only exact open states are listed"
+rm -f "$_udp_filtered"
+
+_filtered_dir="$(mktemp -d)"
+mkdir -p "${_filtered_dir}/nmap"
+printf '%s\n' 'PORT STATE SERVICE' '53/udp open|filtered domain' > "${_filtered_dir}/nmap/UDP_filtered.nmap"
+assert_eq "" "$(cd "${_filtered_dir}" && commonPorts="" allPorts="" && assignPorts filtered && printf '%s' "${commonPorts}")" \
+    "assignPorts: open|filtered ports are not used as targets"
+rm -rf "${_filtered_dir}"
+
+# --- expand_cidr: IPv6 uses -6 and keeps the range ---
+expand_cidr_v6() (
+    local tmp
+    tmp="$(mktemp -d)" || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    cd "$tmp" || exit 1
+    printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@" > args.txt' 'exit 1' > nmap-stub
+    chmod +x nmap-stub
+    NMAPPATH="$tmp/nmap-stub"
+    expand_cidr "2001:db8::/126" >/dev/null 2>&1
+    grep -qx -- '-6' args.txt && grep -qx '2001:db8::/126' args.txt && echo yes
+)
+assert_eq "yes" "$(expand_cidr_v6)" "expand_cidr: IPv6 range is expanded with -6"
+
 # --- assignPorts: no duplicates in allPorts (fed to -p for Vulns) ---
 assignPorts_dir="$(mktemp -d)"
 mkdir -p "${assignPorts_dir}/nmap"

@@ -119,7 +119,33 @@ class OfflineCopy(unittest.TestCase):
 
     def test_no_phase_record(self):
         (self.src / "summary.md").write_text("partial")
-        self.assertIn("Progress unknown", (self.copy() / "INDEX.txt").read_text())
+        folder = self.copy()
+        self.assertIn("Progress unknown", (folder / "INDEX.txt").read_text())
+
+    def test_new_progress_files_and_partial_output(self):
+        nmap = self.src / "nmap"
+        nmap.mkdir()
+        (nmap / "Full_host.nmap.partial.20261214_010203").write_text("no footer")
+        (self.src / ".nmapReconFlow.events").write_text(
+            "1797209348|2026-12-14T10:00:00Z|Full|start|\n")
+        (self.src / "progress.md").write_text("# Progress record\nState: running\n")
+        (self.src / ".nmapReconFlow.state").write_text(
+            "# 1797209348 2026-12-14T10:00:00Z\nFull=running\n")
+        folder = self.copy()
+        index = (folder / "INDEX.txt").read_text()
+        self.assertIn("Full was unfinished (no finish recorded)", index)
+        labels = [line.rsplit(" | ", 1)[-1].strip("'\"") for line in index.splitlines()
+                  if " | " in line and not line.startswith("File number")]
+        self.assertIn("progress.md", labels)
+        self.assertIn(".nmapReconFlow.events", labels)
+        self.assertIn("nmap/Full_host.nmap.partial.20261214_010203", labels)
+        self.assertEqual(len(list(folder.glob("[0-9]*.txt"))), 4)
+
+    def test_comments_only_state_is_unknown(self):
+        (self.src / ".nmapReconFlow.state").write_text("# 1797209348 2026-12-14T10:00:00Z\n")
+        folder = self.copy()
+        index = (folder / "INDEX.txt").read_text()
+        self.assertIn("No complete, recognized entries", index)
 
     def verify(self, folder, status):
         result = subprocess.run(

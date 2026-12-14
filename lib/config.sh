@@ -100,6 +100,11 @@ resolve_privilege() {
     if ${AUTOPILOT:-false} || [ ! -t 0 ]; then
         return 1
     fi
+    # A background key reader would take the password characters. Stop it
+    # before sudo asks; the next scan wait starts a fresh one.
+    if declare -F _control_stop_reader >/dev/null 2>&1; then
+        _control_stop_reader
+    fi
     echo "UDP needs root; asking for your sudo password..." >&2
     if sudo -v; then
         SUDO_PREFIX="sudo -n"
@@ -277,6 +282,9 @@ set_defaults() {
 
     # Old configs can explicitly turn these off. Execution has been retired.
     : "${RUN_BRUTE:=false}"
+
+    # Live keys on a terminal: p pause, c continue, 1/2/3 speed, ? help, q stop.
+    : "${LIVE_CONTROLS:=true}"
 }
 
 # Build the nmap output flags for a given basename (without extension).
@@ -342,6 +350,33 @@ apply_scan_profile() {
     esac
 }
 
+# Set the four nmap tuning values for a named speed. Unlike
+# apply_scan_profile, this REPLACES current values (used by live controls).
+set_speed_profile() {
+    case "$1" in
+        stealth)
+            SCAN_PROFILE=stealth
+            NMAP_TIMING=2
+            NMAP_MAX_RATE=100
+            NMAP_MAX_RETRIES=2
+            NMAP_MAX_SCAN_DELAY=200 ;;
+        normal)
+            SCAN_PROFILE=normal
+            NMAP_TIMING=4
+            NMAP_MAX_RATE=500
+            NMAP_MAX_RETRIES=1
+            NMAP_MAX_SCAN_DELAY=20 ;;
+        aggressive)
+            SCAN_PROFILE=aggressive
+            NMAP_TIMING=5
+            NMAP_MAX_RATE=5000
+            NMAP_MAX_RETRIES=1
+            NMAP_MAX_SCAN_DELAY=5 ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
+
 # Parse literal settings only. Never evaluate a config as shell code.
 _read_settings() {
     local line key value number=0
@@ -364,7 +399,7 @@ _read_settings() {
         case "$key" in
             AUTOPILOT|PREFER_FFUF|GENERATE_REPORT|DRY_RUN|NMAP_XML|ENABLE_SEARCHSPLOIT|\
             RECON_PER_PORT_DIRS|REPORT_HTML|NMAP_GNMAP|GENERATE_EXPORTS|ENABLE_WHATWEB|\
-            ENABLE_SERVICE_NSE|ENABLE_SSH_AUDIT|RUN_NUCLEI|RUN_SCREENSHOTS|RUN_BRUTE)
+            ENABLE_SERVICE_NSE|ENABLE_SSH_AUDIT|RUN_NUCLEI|RUN_SCREENSHOTS|RUN_BRUTE|LIVE_CONTROLS)
                 pattern='^(true|false)$' ;;
             TIMEOUT_NMAP_PORT|TIMEOUT_NMAP_FULL|TIMEOUT_NMAP_SCRIPT|TIMEOUT_NMAP_UDP|TIMEOUT_NMAP_VULNS|\
             TIMEOUT_RECON_DEFAULT|TIMEOUT_CAMPAIGN|NMAP_MAX_RATE|NMAP_TIMING|NMAP_MAX_RETRIES|\

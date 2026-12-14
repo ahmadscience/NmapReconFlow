@@ -71,7 +71,7 @@ networkScan() {
     if ! $REMOTE; then
         nmapProgressBar "nmap/Network_${HOST}.nmap" 1 "${TIMEOUT_NMAP_PORT}" \
             ${nmapType} -T"${NMAP_TIMING}" --max-retries "${NMAP_MAX_RETRIES}" \
-            --max-scan-delay "$(nmap_delay_arg)" -n -sn \
+            --max-rate "${NMAP_MAX_RATE}" --max-scan-delay "$(nmap_delay_arg)" -n -sn \
             $(nmap_output_flags "nmap/Network_${HOST}") "${subnet}/24" || rc=$?
         printf "${YELLOW}Found the following live hosts:${NC}\n\n"
         grep -v '#' "nmap/Network_${HOST}.nmap" | grep "$(echo "$subnet" | sed 's/..$//')" | awk '{print $5}'
@@ -105,7 +105,7 @@ portScan() {
     if ! $REMOTE; then
         nmapProgressBar "nmap/Port_${HOST}.nmap" 1 "${TIMEOUT_NMAP_PORT}" \
             ${nmapType} -T"${NMAP_TIMING}" --max-retries "${NMAP_MAX_RETRIES}" \
-            --max-scan-delay "$(nmap_delay_arg)" --open \
+            --max-rate "${NMAP_MAX_RATE}" --max-scan-delay "$(nmap_delay_arg)" --open \
             $(nmap_output_flags "nmap/Port_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
         assignPorts "${HOST}"
     else
@@ -128,7 +128,9 @@ scriptScan() {
             printf "${YELLOW}No ports in port scan.. Skipping!\n"
         else
             nmapProgressBar "nmap/Script_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
-                ${nmapType} -sCV -p"${commonPorts}" --open \
+                ${nmapType} -T"${NMAP_TIMING}" -sCV -p"${commonPorts}" \
+                --max-retries "${NMAP_MAX_RETRIES}" --max-rate "${NMAP_MAX_RATE}" \
+                --max-scan-delay "$(nmap_delay_arg)" --open \
                 $(nmap_output_flags "nmap/Script_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
         fi
 
@@ -153,6 +155,9 @@ scriptScan() {
     return ${rc}
 }
 
+# Discovery only: find open TCP ports over the full range. Service
+# identification runs as its own step so a timeout here cannot hide the
+# confirmed ports that were recorded before it.
 fullScan() {
     local rc=0
     printf -- "${GREEN}---------------------Starting Full Scan------------------------\n"
@@ -172,39 +177,14 @@ fullScan() {
         assignPorts "${HOST}"
 
         if [ -z "${allPorts}" ]; then
+            PHASE_NOTE["Full"]="no confirmed open ports"
             echo
-            printf "${YELLOW}Full scan found no open ports.\n"
+            printf "${YELLOW}Full scan found no confirmed open TCP ports.\n"
             printf "${NC}\n"
-        elif [ -z "${commonPorts}" ]; then
-            echo
-            echo
-            printf "${YELLOW}Making a script scan on all ports\n"
-            printf "${NC}\n"
-            nmapProgressBar "nmap/Full_Extra_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
-                ${nmapType} -sCV -p"${allPorts}" --open \
-                $(nmap_output_flags "nmap/Full_Extra_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
-            assignPorts "${HOST}"
-        else
-            cmpPorts
-            if [ -z "${extraPorts}" ]; then
-                echo
-                echo
-                allPorts=""
-                printf "${YELLOW}No new ports\n"
-                printf "${NC}\n"
-            else
-                echo
-                echo
-                printf "${YELLOW}Making a script scan on extra ports: $(echo "${extraPorts}" | sed 's/,/, /g')\n"
-                printf "${NC}\n"
-                nmapProgressBar "nmap/Full_Extra_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
-                    ${nmapType} -sCV -p"${extraPorts}" --open \
-                    $(nmap_output_flags "nmap/Full_Extra_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
-                assignPorts "${HOST}"
-            fi
         fi
     else
         printf "${YELLOW}Full Scan is not implemented yet in Remote mode.\n${NC}"
+        return 125
     fi
 
     echo
@@ -213,6 +193,63 @@ fullScan() {
     return ${rc}
 }
 
+# Service identification. Runs only on ports that discovery confirmed as
+# exactly "open". Uncertain states such as open|filtered stay in the report
+# and are not probed.
+serviceScan() {
+    local rc=0 ports=""
+    printf -- "${GREEN}---------------------Starting Service Identification-----------\n"
+    printf "${NC}\n"
+
+    if $REMOTE; then
+        printf "${YELLOW}Service identification is not supported in Remote mode.\n${NC}"
+        return 125
+    fi
+    if [ "${PHASE_STATUS[Full]:-}" = "skipped" ] && [ -z "${allPorts}" ]; then
+        printf "${YELLOW}No discovery result is available. Skipping service identification.\n${NC}"
+        PHASE_NOTE["Service"]="discovery did not run"
+        return 125
+    fi
+    if [ -z "${allPorts}" ]; then
+        printf "${YELLOW}No confirmed open TCP ports. Nothing to identify.\n${NC}"
+        PHASE_NOTE["Service"]="no confirmed open ports"
+        return 0
+    fi
+
+    if [ -z "${commonPorts}" ]; then
+        ports="${allPorts}"
+        echo
+        printf "${YELLOW}Identifying services on all confirmed ports\n"
+        printf "${NC}\n"
+    else
+        cmpPorts
+        if [ -z "${extraPorts}" ]; then
+            echo
+            printf "${YELLOW}No new ports to identify\n"
+            printf "${NC}\n"
+            PHASE_NOTE["Service"]="no new ports"
+            return 0
+        fi
+        ports="${extraPorts}"
+        echo
+        printf "${YELLOW}Identifying services on new ports: $(echo "${ports}" | sed 's/,/, /g')\n"
+        printf "${NC}\n"
+    fi
+
+    nmapProgressBar "nmap/Full_Extra_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
+        ${nmapType} -T"${NMAP_TIMING}" -sCV -p"${ports}" \
+        --max-retries "${NMAP_MAX_RETRIES}" --max-rate "${NMAP_MAX_RATE}" \
+        --max-scan-delay "$(nmap_delay_arg)" --open \
+        $(nmap_output_flags "nmap/Full_Extra_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
+    assignPorts "${HOST}"
+
+    echo
+    echo
+    echo
+    return ${rc}
+}
+
+# Discovery only: find open UDP ports.
 UDPScan() {
     local rc=0
     printf -- "${GREEN}----------------------Starting UDP Scan------------------------\n"
@@ -229,39 +266,77 @@ UDPScan() {
         fi
 
         nmapProgressBar "nmap/UDP_${HOST}.nmap" 3 "${TIMEOUT_NMAP_UDP}" \
-            ${SUDO_PREFIX} ${nmapType} -sU --max-retries "${NMAP_MAX_RETRIES}" --open \
+            ${SUDO_PREFIX} ${nmapType} -sU --max-retries "${NMAP_MAX_RETRIES}" \
+            --max-rate "${NMAP_MAX_RATE}" --open \
             $(nmap_output_flags "nmap/UDP_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
         assignPorts "${HOST}"
 
-        if [ -n "${udpPorts}" ]; then
+        if [ -z "${udpPorts}" ]; then
             echo
-            echo
-            printf "${YELLOW}Making a script scan on UDP ports: $(echo "${udpPorts}" | sed 's/,/, /g')\n"
+            printf "${YELLOW}No confirmed open UDP ports.\n"
             printf "${NC}\n"
-
-            # Re-validate the sudo ticket (it may have expired during -sU).
-            resolve_privilege || { log_warning "Lost root/sudo; skipping UDP script scan"; return 0; }
-            local nmap_scripts_dir
-            nmap_scripts_dir="$(find_nmap_scripts_dir)"
-            if [ -n "$nmap_scripts_dir" ] && [ -f "${nmap_scripts_dir}/vulners.nse" ]; then
-                nmapProgressBar "nmap/UDP_Extra_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
-                    ${SUDO_PREFIX} ${nmapType} -sCVU --script vulners \
-                    --script-args "mincvss=${NMAP_MIN_CVSS}" -p"${udpPorts}" --open \
-                    $(nmap_output_flags "nmap/UDP_Extra_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
-            else
-                nmapProgressBar "nmap/UDP_Extra_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
-                    ${SUDO_PREFIX} ${nmapType} -sCVU -p"${udpPorts}" --open \
-                    $(nmap_output_flags "nmap/UDP_Extra_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
-            fi
-        else
-            echo
-            echo
-            printf "${YELLOW}No UDP ports are open\n"
-            printf "${NC}\n"
+            PHASE_NOTE["UDP"]="no confirmed UDP ports"
         fi
     else
         printf "${YELLOW}UDP Scan is not implemented yet in Remote mode.\n${NC}"
+        return 125
     fi
+
+    echo
+    echo
+    echo
+    return ${rc}
+}
+
+# Service identification for confirmed UDP ports. Skipped when UDP discovery
+# did not run or found nothing confirmed.
+udpServiceScan() {
+    local rc=0
+    printf -- "${GREEN}---------------------Starting UDP Service Identification------\n"
+    printf "${NC}\n"
+
+    if $REMOTE; then
+        printf "${YELLOW}UDP service identification is not supported in Remote mode.\n${NC}"
+        return 125
+    fi
+    if [ -z "${udpPorts}" ]; then
+        if [ "${PHASE_STATUS[UDP]:-}" = "done" ]; then
+            printf "${YELLOW}No confirmed open UDP ports. Nothing to identify.\n${NC}"
+            PHASE_NOTE["UDP_Service"]="no confirmed UDP ports"
+            return 0
+        fi
+        printf "${YELLOW}UDP discovery did not finish. Skipping UDP service identification.\n${NC}"
+        PHASE_NOTE["UDP_Service"]="UDP discovery did not finish"
+        return 125
+    fi
+
+    # Re-validate the sudo ticket (it may have expired during -sU).
+    if ! resolve_privilege; then
+        log_warning "Lost root/sudo; skipping UDP service identification"
+        PHASE_NOTE["UDP_Service"]="needs root"
+        return 125
+    fi
+
+    echo
+    printf "${YELLOW}Identifying services on UDP ports: $(echo "${udpPorts}" | sed 's/,/, /g')\n"
+    printf "${NC}\n"
+    local nmap_scripts_dir
+    nmap_scripts_dir="$(find_nmap_scripts_dir)"
+    if [ -n "$nmap_scripts_dir" ] && [ -f "${nmap_scripts_dir}/vulners.nse" ]; then
+        nmapProgressBar "nmap/UDP_Extra_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
+            ${SUDO_PREFIX} ${nmapType} -T"${NMAP_TIMING}" -sCVU --script vulners \
+            --script-args "mincvss=${NMAP_MIN_CVSS}" -p"${udpPorts}" \
+            --max-retries "${NMAP_MAX_RETRIES}" --max-rate "${NMAP_MAX_RATE}" \
+            --max-scan-delay "$(nmap_delay_arg)" --open \
+            $(nmap_output_flags "nmap/UDP_Extra_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
+    else
+        nmapProgressBar "nmap/UDP_Extra_${HOST}.nmap" 2 "${TIMEOUT_NMAP_SCRIPT}" \
+            ${SUDO_PREFIX} ${nmapType} -T"${NMAP_TIMING}" -sCVU -p"${udpPorts}" \
+            --max-retries "${NMAP_MAX_RETRIES}" --max-rate "${NMAP_MAX_RATE}" \
+            --max-scan-delay "$(nmap_delay_arg)" --open \
+            $(nmap_output_flags "nmap/UDP_Extra_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
+    fi
+    assignPorts "${HOST}"
 
     echo
     echo
@@ -295,8 +370,10 @@ vulnsScan() {
             printf "${YELLOW}Running CVE scan on ${portType} ports\n"
             printf "${NC}\n"
             nmapProgressBar "nmap/CVEs_${HOST}.nmap" 3 "${TIMEOUT_NMAP_VULNS}" \
-                ${nmapType} -sV --script vulners \
-                --script-args "mincvss=${NMAP_MIN_CVSS}" -p"${ports}" --open \
+                ${nmapType} -T"${NMAP_TIMING}" -sV --script vulners \
+                --script-args "mincvss=${NMAP_MIN_CVSS}" -p"${ports}" \
+                --max-retries "${NMAP_MAX_RETRIES}" --max-rate "${NMAP_MAX_RATE}" \
+                --max-scan-delay "$(nmap_delay_arg)" --open \
                 $(nmap_output_flags "nmap/CVEs_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
             echo
         fi
@@ -306,7 +383,9 @@ vulnsScan() {
         printf "${YELLOW}This may take a while, depending on the number of detected services..\n"
         printf "${NC}\n"
         nmapProgressBar "nmap/Vulns_${HOST}.nmap" 3 "${TIMEOUT_NMAP_VULNS}" \
-            ${nmapType} -sV --script vuln -p"${ports}" --open \
+            ${nmapType} -T"${NMAP_TIMING}" -sV --script vuln -p"${ports}" \
+            --max-retries "${NMAP_MAX_RETRIES}" --max-rate "${NMAP_MAX_RATE}" \
+            --max-scan-delay "$(nmap_delay_arg)" --open \
             $(nmap_output_flags "nmap/Vulns_${HOST}") "${HOST}" ${DNSSTRING} || rc=$?
     else
         printf "${YELLOW}Vulns Scan is not supported in Remote mode.\n${NC}"

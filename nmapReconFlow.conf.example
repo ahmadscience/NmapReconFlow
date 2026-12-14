@@ -33,6 +33,8 @@
 # DEFAULT_SCAN_TYPE=All          # Default scan type
 # DRY_RUN=false                  # Offline settings preview only
 # AUTOPILOT=false                # Run without prompts
+# LIVE_CONTROLS=true             # Terminal keys: p pause, c continue, 1/2/3 speed,
+#                                #   ? help, q stop. Off in autopilot and pipelines.
 # EXCLUDE_FILE=                  # File of IPs / IPv4 CIDRs / hostnames never to scan
 #                                #   (same as -x/--exclude)
 # SCAN_PROFILE=normal            # stealth|normal|aggressive - preset timing.

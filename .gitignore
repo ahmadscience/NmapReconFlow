@@ -17,6 +17,11 @@ summary.md
 summary.html
 summary.json
 campaign_summary.md
+progress.md
+.nmapReconFlow.state
+.nmapReconFlow.events
+.nmapReconFlow.keys
+.nmapReconFlow.run
 nmapReconFlow_*.txt
 *.log
 *.nmap

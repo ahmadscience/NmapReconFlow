@@ -5,12 +5,83 @@ you can copy a results folder to another machine (e.g. from a Kali VM to your
 Mac) and explore it there. They accept a single target directory (contains
 `nmap/`) or a campaign directory (contains target subdirectories).
 
+## Recover a target or campaign (`--recover`)
+
+```bash
+nmapReconFlow.sh --recover results/10.10.10.5
+nmapReconFlow.sh --recover results/campaign_20261214_120000
+```
+
+This is a **read-only** report. It runs no nmap and writes nothing. For each
+target folder it shows:
+
+- the last saved progress time (UTC),
+- each recorded phase's latest outcome: finished, failed, timed out, skipped,
+  interrupted or no finish recorded,
+- saved nmap files marked `complete` (the file has `Nmap done at`, or a closed
+  `<nmaprun>` for XML) or `partial or unfinished`,
+- whether a resume command is possible, and the exact command,
+- a reminder that the check only read the files.
+
+Older state files without timestamps are labelled as older records. Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Every recorded step finished and every nmap file is complete. This does not prove the scan covered every port. |
+| 1 | Unfinished, failed, timed out, skipped or uncertain work was found. Keep the files. |
+| 2 | The folder cannot be read or holds no NmapReconFlow results. |
+
+`--recover` reads saved records only. It cannot restore data that was never
+written, continue a job or prove that a skipped phase was unnecessary.
+
+## Resume after an interruption (`--resume`)
+
+```bash
+nmapReconFlow.sh -H 10.10.10.5 -t Script --resume
+```
+
+Before any new network call, `--resume` prints a short preview: the last saved
+time, the phases that will run again, and whether the earlier run recorded a
+normal end. On a terminal without `-a` it asks `[y/N]`; the default is **no**.
+Declining exits 2 and changes nothing. With `-a` or piped input it prints the
+preview and continues, because there is no terminal to ask.
+
+Finished phases are reused. An interrupted phase starts again. Incomplete nmap
+output is kept as `<name>.partial.<timestamp>` before the rescan, so the old
+text stays available. `--resume` cannot recover unwritten data.
+
+A campaign resume is per target. Use the target folder shown by `--recover`:
+
+```bash
+nmapReconFlow.sh -H 10.10.10.5 -t All -o results/campaign_20261214_120000/10.10.10.5 --resume
+```
+
+## `progress.md`
+
+`progress.md` is a plain-text snapshot written while the run is in progress. It
+is replaced atomically (temp file + rename) at every phase start, finish and
+skip, on pause/resume and speed changes, on stop and at completion. It is written
+even with `--no-report`.
+
+It shows the target, scan type, speed profile, state (`running`, `paused`,
+`stopped` or `finished`), last saved UTC time, a table of stages and phases with
+times, the unfinished steps, and a saved-file inventory with byte sizes and
+`complete` / `partial or unfinished` states. A **Control changes** section lists
+pause, resume, speed and stop actions. The state file keeps the same actions as
+`# ... control=pause|resume|speed|stop` comments, which older readers ignore.
+The inventory is capped at 200 files and leaves out `progress.md` itself. A
+snapshot can only describe bytes that reached the disk; it cannot contain data
+that was never written.
+
+Ctrl+C and the `q` key are **stops**, not pauses. On a terminal, `p` pauses and
+`c` continues; see [Live Controls](../README.md#live-controls).
+
 ## Save a copy after an interruption
 
 **Keep the original folder.** A missing summary does not mean every result
 is lost. The console log and raw text files may already contain useful
-information. The progress file records a phase when it ends. It cannot tell
-you how far an interrupted phase got.
+information. `progress.md` records a running phase at its start and a finish
+when it ends, but it cannot restore data that never reached the disk.
 
 1. Find the results folder. Look for a folder named `nmap` or files named
    `summary.md` or `nmapReconFlow_…txt`. For a group of results, choose
@@ -41,9 +112,11 @@ step did not run. **Progress unknown** means the helper could not confirm
 what happened. It does not mean the result was empty.
 
 The index shows the latest readable entry for each phase in each saved
-record. A folder can contain older entries from another run. A missing
-final line or a finished phase cannot establish that the whole run finished.
-The index filename describes the copy operation only.
+record. A `running` entry appears as `unfinished (no finish recorded)`. A
+folder can contain older entries from another run. A missing final line or a
+finished phase cannot establish that the whole run finished. The index filename
+describes the copy operation only. `progress.md` is copied as saved text, but
+the index builds its phase history from `.nmapReconFlow.state`.
 
 The helper copies recognized logs, progress records, summaries and text
 results, including partial files. It skips links and special files. It

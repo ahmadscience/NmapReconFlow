@@ -1,26 +1,55 @@
 # NmapReconFlow roadmap
 
-The items below are planned for future work. They have no assigned release
-or delivery date. The [changelog](CHANGELOG.md) describes the current
-development version and the changes that affect existing users.
+This page records what shipped in the current development version and the
+limits that remain. No release date is assigned. The
+[changelog](CHANGELOG.md) describes the changes that affect existing users.
 
-## Planned features
+## Implemented in 3.0.0-dev
 
-| Feature | Current behavior | Planned change |
+| Feature | What it does now | Limits |
 | --- | --- | --- |
-| Paste a list of hosts | A list uses one entry per line. A comma-separated line can be skipped as invalid. | Accept commas, newlines or a mixture. Show the accepted count, duplicates and invalid entries before confirmation. |
-| Discovery before service identification | In some modes, service identification can start before discovery finishes. | Separate the phases and limit service identification to ports confirmed open. Distinguish unknown results from closed ports. |
-| Save progress during an interruption | Phase status is recorded when a phase ends. The [offline index](docs/RESULTS.md#was-the-original-work-finished) labels unfinished, skipped and unknown work from saved records. | Preserve partial results as work progresses and clearly label unfinished work in the text reports. |
-| Recover from a crash | Existing resume support can skip phases recorded as complete. It cannot restore the exact point of interruption. | Show the last saved progress, what remains incomplete and whether recovery is available. Ask before continuing. |
-| Pause and continue | There is no live pause control. Stopping a process can interrupt the current phase. | Add pause and continue controls with visible confirmation of the current state. |
-| Adjust speed during a run | Speed is selected before the run. | Allow the user to slow down or speed up a running job and show when a change takes effect. |
+| Paste a list of hosts | `-H` and `-f` accept commas, spaces and newlines. A preview shows accepted entries by kind, rejected entries with a reason, duplicates, exclusions and range sizes. | Ranges expand with `nmap -sL` before a campaign; `--dry-run` never expands or resolves. A terminal is asked before scanning unless `-a` or input is piped. |
+| Discovery before service identification | `Full` and `UDP` are discovery phases; new `Service` and `UDP_Service` phases probe only ports recorded as exactly `open`. Reports distinguish confirmed from uncertain ports and show `probe`, `port_table` or `none` evidence. | `open|filtered` is reported as uncertain and is not probed. An unlisted port was not checked; it is not known to be closed. |
+| Save progress during an interruption | `.nmapReconFlow.state` records `running` and `done` with timestamps; `.nmapReconFlow.events` is append-only; `progress.md` is rewritten at every step, pause, speed change, stop and completion. | A snapshot cannot contain data that was never written. The file inventory is capped at 200 files. |
+| Recover from a crash | `--recover <DIR>` gives a read-only report of last-saved time, outcomes, complete/partial files, resume availability and the exact command. Exit codes: 0 complete, 1 unfinished/uncertain, 2 cannot read. | It cannot continue a job, restore unwritten data or prove the scan covered every port. Campaign resume is per target. |
+| Pause and continue | On a terminal, `p` freezes the scan group and its time limit; `c` continues. Paused time is excluded from timeouts. `?` shows the keys. | Controls are off in autopilot, pipes and parallel campaigns. Ctrl+C or `q` is a stop, not a pause. They need `/dev/tty` (Docker `-it`, an SSH terminal, no native Windows). |
+| Adjust speed during a run | `1`/`2`/`3` set stealth/normal/aggressive, record old and new values, and show the change in the header, dashboard, events, `progress.md` and `speed_changes:` YAML. Every nmap step now gets `--max-rate`. | A change applies to the next nmap step; a running nmap keeps its rate. The aggressive profile can disturb fragile systems or trigger alarms. |
+
+## Limits and known limits
+
+- **Live controls need a terminal.** They are off in autopilot (`-a`), when
+  input is piped, and for parallel campaigns. There is no native Windows
+  support; use WSL2 or Docker.
+- **A speed change is not instant.** It applies to the next nmap step. The
+  current scan keeps its rate and timing.
+- **Recovery reads saved records.** `--recover` is read-only and cannot restore
+  data that was never written. `--resume` asks before more traffic and reuses
+  finished phases, but an interrupted phase starts again. Incomplete nmap
+  output is kept as `<name>.partial.<timestamp>`, not deleted.
+- **Ctrl+C and `q` stop.** They are not a pause. Use `p` to pause and `c` to
+  continue on a terminal.
+- **Summaries can merge files from more than one run.** Missing data stays
+  unknown. A finished phase does not prove the whole run finished, and an
+  unlisted port is not a closed port.
+- **Campaign resume is per target.** Use
+  `-H <host> -t <type> -o <campaign>/<target-dir> --resume`.
+- **Service identification is limited to confirmed-open ports.** An
+  `open|filtered` port is reported as uncertain and is not probed.
+- **Offline previews do not resolve names or expand ranges.** `--dry-run` checks
+  format only. A real campaign expands ranges with `nmap -sL` before the
+  confirmation question.
+- **Saved records can be incomplete or untrusted.** Treat all output as private
+  text and review it before sharing.
 
 ## If a run stops today
 
-Keep the original folder. [Save a private copy of existing text files](docs/RESULTS.md#save-a-copy-after-an-interruption)
-before reusing it. You can [check a saved copy](docs/RESULTS.md#check-a-saved-copy) even if the original is missing.
-You can also [recover matching text files](docs/RESULTS.md#recover-intact-files-from-a-backup)
-from an interrupted backup. The helper cannot recover data that was never written. A complete copy can still contain an incomplete report.
+Keep the original folder. Run `nmapReconFlow.sh --recover <folder>` to see the
+last saved time, each phase's latest outcome and any partial files. `progress.md`
+also shows the state and unfinished steps. If you plan to continue, run the same
+command with `--resume`; it shows a preview and asks before making new traffic.
+To keep an offline copy, [save a private copy of existing text files](docs/RESULTS.md#save-a-copy-after-an-interruption)
+before reusing the folder. The helper cannot recover data that was never
+written. A complete copy can still contain an incomplete report.
 
 ## Give feedback
 
