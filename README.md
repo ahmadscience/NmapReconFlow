@@ -152,7 +152,7 @@ brew install bash nmap
 
 ### Kali / Debian / Ubuntu
 ```bash
-sudo ./install.sh --with-deps               # nmap, bash, ping, dig, xsltproc
+sudo ./install.sh --with-deps               # nmap, bash, ping, dig
 ```
 
 ### Docker

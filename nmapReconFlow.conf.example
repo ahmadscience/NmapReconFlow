@@ -77,9 +77,9 @@
 # REPORT_MAX_TOOL_OUTPUT=200     # Max lines per tool in report
 # REPORT_FORMAT=markdown         # markdown|json|both
 # NMAP_XML=true                  # Also write nmap XML (-oX) alongside -oN;
-#                                #   enables searchsploit --nmap and HTML reports
+#                                #   optional technical output
 # ENABLE_SEARCHSPLOIT=true       # Suggest searchsploit lookups against nmap XML
-# REPORT_HTML=false              # Also render summary.html from nmap XML (needs xsltproc)
+# REPORT_HTML=false              # Save an offline browser report, even without XML
 # RECON_PER_PORT_DIRS=false      # Group per-port recon output under recon/<port>/
 #                                #   (AutoRecon-style) instead of recon/<tool>_<host>_<port>.txt
 # NMAP_GNMAP=true                # Also write grepable nmap output (-oG .gnmap)

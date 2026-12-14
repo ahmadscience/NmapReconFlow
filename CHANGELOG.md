@@ -63,6 +63,8 @@ This development version includes breaking changes. No release has been publishe
 - **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: a step-by-step guide for new users (install per OS, first safe scan, reading results, choosing a scan type, copy-paste recipes, troubleshooting, glossary). Linked from the top of the README and from `--help`.
 
 ### Dependencies
+- Guided setup offers HTML on every platform. The browser report no
+  longer requires XML, `xsltproc` or a separate stylesheet.
 - CI uses checkout v7.0.1 and verifies ShellCheck v0.12.0 before installation.
   Docker builds in CI pull the current rolling base image.
 - Removed unused Docker packages and stopped requesting Hydra, nuclei and

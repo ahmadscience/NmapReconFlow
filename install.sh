@@ -41,7 +41,7 @@ Options:
   --prefix <DIR>    Install directory (default: /usr/local/share/nmapReconFlow)
   --no-link         Keep all files under the install directory
   --with-deps       Install core dependencies (nmap, bash 4.3+, curl, DNS tools,
-                    ping, xsltproc)
+                    ping)
   --with-recon      Also install optional recon tools (ffuf, gobuster, nikto,
                     whatweb, sslscan, ...). Best effort: tools your distro does
                     not package are reported and skipped.
@@ -168,7 +168,7 @@ install_deps() {
         debian)
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y \
-                bash nmap curl dnsutils iputils-ping xsltproc perl
+                bash nmap curl dnsutils iputils-ping perl
             ;;
         macos)
             if ! command -v brew >/dev/null 2>&1; then
@@ -178,10 +178,10 @@ install_deps() {
             brew_install nmap bash
             ;;
         rhel)
-            dnf install -y bash nmap curl bind-utils iputils libxslt perl
+            dnf install -y bash nmap curl bind-utils iputils perl
             ;;
         arch)
-            pacman -Sy --noconfirm bash nmap curl bind iputils libxslt perl
+            pacman -Sy --noconfirm bash nmap curl bind iputils perl
             ;;
         *)
             warn "Unknown distro family '${DISTRO_FAMILY}' — cannot auto-install dependencies"

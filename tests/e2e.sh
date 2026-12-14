@@ -59,14 +59,12 @@ check "no ANSI escapes when piped" sh -c "! '${NRF}' --help 2>&1 | grep -q \"\$(
 
 # 1b. Guided setup (--wizard): answers piped in. Declining permission must
 #     scan nothing; a bad target is re-asked; input ending early aborts.
-#     The HTML question is only asked when xsltproc exists.
-W_HTML=""; command -v xsltproc >/dev/null 2>&1 && W_HTML='n\n'
-printf "127.0.0.1\n1\n\n\n${W_HTML}wiz_no\nn\n" | "${NRF}" --wizard > wiz_no.log 2>&1
+printf "127.0.0.1\n1\n\n\nn\nwiz_no\nn\n" | "${NRF}" --wizard > wiz_no.log 2>&1
 check "wizard: declining permission exits non-zero" [ $? -ne 0 ]
 check "wizard: declining permission scans nothing" [ ! -d wiz_no ]
 printf '127.0.0.1\n' | "${NRF}" --wizard > wiz_eof.log 2>&1
 check "wizard: input ending early aborts cleanly" [ $? -ne 0 ]
-printf "bad target!!\n127.0.0.1\n1\n\n\n${W_HTML}wiz\ny\n" | "${NRF}" --wizard > wiz.log 2>&1
+printf "bad target!!\n127.0.0.1\n1\n\n\nn\nwiz\ny\n" | "${NRF}" --wizard > wiz.log 2>&1
 check "wizard: full run exits 0" [ $? -eq 0 ]
 check "wizard: re-asks an invalid target" grep -q "doesn't look like" wiz.log
 check "wizard: shows the equivalent command" grep -q 'Running: nmapReconFlow.sh -H 127.0.0.1 -t Port -a -o wiz' wiz.log

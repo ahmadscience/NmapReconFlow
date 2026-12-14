@@ -26,7 +26,7 @@ contains nmap, nikto and ffuf.
 - **perl.** Used to put each tool in its own process group so timeouts and
   Ctrl+C kill the whole tree. It ships with macOS and is always present on
   Debian/Ubuntu/Kali (`perl-base` is essential). Without perl, `setsid` is used.
-- Optional dependencies include `xsltproc` for HTML reports and DNS utilities.
+- HTML reports need no additional packages. DNS utilities are optional.
   Generated recommendations are saved as text. You can read them without
   installing the suggested tools.
 
@@ -41,7 +41,7 @@ sudo ./install.sh [--with-deps] [--with-recon] [--prefix DIR] [--no-link]
   existing unrelated files and symlinks.
 - Copies the tool to `/usr/local/share/nmapReconFlow` (or `--prefix`) and links
   `/usr/local/bin/nmapReconFlow`.
-- `--with-deps`: bash, nmap, curl, DNS tools, ping, xsltproc, perl.
+- `--with-deps`: bash, nmap, curl, DNS tools, ping, perl.
 - `--with-recon`: ffuf, gobuster, nikto, whatweb, sslscan, smbclient, smbmap,
   ldap-utils, snmp, dnsrecon, nfs-common, ssh-audit, enum4linux-ng,
   exploitdb, wordlists/seclists (Debian family). Each
@@ -100,7 +100,7 @@ default capabilities include `NET_RAW`, which nmap's SYN/UDP scans need.
 | `Missing tools (will be skipped): ...` | install with the printed command, or `install.sh --with-recon` |
 | UDP phase `skipped (needs root)` | run as root or `sudo -v` before an autopilot run |
 | `Exclude file not found` | `-x` needs an existing file (one IP/CIDR/hostname per line, `#` comments) |
-| HTML report skipped | install `xsltproc` (`apt install xsltproc`; built into macOS) |
+| Missing `summary.html` | Check that HTML output was selected and reporting is enabled. Check the output folder and available disk space. |
 | `ndiff` Python `TypeError` | upstream ndiff bug; use `--diff` |
 | One port takes ~2 minutes in the Script scan | nmap couldn't identify that service, so version detection tries all ~30 probes (5 s timeout each). Normal on every OS; recognised services take seconds. (In CI this shows up on macOS because nmap there doesn't recognise the Python test server; real servers such as Apache are identified in ~7 s on macOS, same as Linux.) |
 | Want to resume after Ctrl+C | re-run the same command with `--resume`. Partial scans are redone, finished ones skipped |

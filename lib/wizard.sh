@@ -128,12 +128,7 @@ run_wizard() {
     echo
 
     # 5. HTML report
-    if command -v xsltproc >/dev/null 2>&1; then
-        _wizard_yesno "5) Also make an HTML report you can open in a browser?" "y" html || exit 1
-    else
-        echo "5) HTML report: skipped (needs xsltproc - $(install_hint xsltproc))"
-        html="false"
-    fi
+    _wizard_yesno "5) Save summary.html with plain-language explanations for your browser?" "y" html || exit 1
     echo
 
     # 6. Output folder

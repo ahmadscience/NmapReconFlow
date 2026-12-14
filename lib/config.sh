@@ -48,10 +48,8 @@ tool_package() {
         apt:searchsploit)          echo "exploitdb" ;;
         apt:showmount)             echo "nfs-common" ;;
         apt:nxc)                   echo "netexec" ;;
-        apt:xsltproc)              echo "xsltproc" ;;
         brew:searchsploit)         echo "exploitdb" ;;
         brew:snmpwalk|brew:snmp-check) echo "net-snmp" ;;
-        brew:xsltproc)             echo "libxslt" ;;
         brew:smbclient)            echo "samba" ;;
         dnf:dig|dnf:host)          echo "bind-utils" ;;
         dnf:ldapsearch)            echo "openldap-clients" ;;
@@ -164,7 +162,7 @@ _resolve_path() {
     printf '%s/%s' "$(cd "$(dirname "${p}")" 2>/dev/null && pwd -P)" "$(basename "${p}")"
 }
 
-# Locate nmap's data directory (scripts/, nmap.xsl). Checks $NMAPDIR, the
+# Locate nmap's data directory (scripts/). Checks $NMAPDIR, the
 # installed binary's ../share/nmap (Homebrew Intel/ARM, /usr, /usr/local,
 # static builds), then well-known locations.
 find_nmap_datadir() {
@@ -188,14 +186,6 @@ find_nmap_scripts_dir() {
     local datadir
     datadir="$(find_nmap_datadir)" || return 1
     printf '%s' "${datadir}/scripts"
-}
-
-# Path to nmap.xsl (for HTML reports), if nmap ships it here.
-find_nmap_xsl() {
-    local datadir
-    datadir="$(find_nmap_datadir)" || return 1
-    [ -f "${datadir}/nmap.xsl" ] || return 1
-    printf '%s' "${datadir}/nmap.xsl"
 }
 
 set_defaults() {
@@ -239,7 +229,7 @@ set_defaults() {
     : "${REPORT_FORMAT:=markdown}"
     : "${DRY_RUN:=false}"
 
-    # Nmap XML output alongside -oN (enables HTML report + searchsploit)
+    # Nmap XML output alongside -oN (optional technical output)
     : "${NMAP_XML:=true}"
 
     # Fast port discovery feeding nmap: none|rustscan|naabu|masscan
@@ -253,7 +243,7 @@ set_defaults() {
     # of the flat recon/<tool>_<host>_<port>.txt layout. Off = backward compat.
     : "${RECON_PER_PORT_DIRS:=false}"
 
-    # HTML report generated from the nmap XML (requires NMAP_XML + xsltproc)
+    # Standalone HTML uses the same saved observations as Markdown.
     : "${REPORT_HTML:=false}"
 
     # Grepable nmap output (-oG .gnmap) alongside -oN/-oX, like nmap -oA.

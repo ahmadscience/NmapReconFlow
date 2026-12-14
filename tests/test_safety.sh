@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keep every filesystem change isolated, including installer and wizard tests.
 _safety_case() (
-    local work app out rc binary extra=""
+    local work app out rc binary
     work="$(mktemp -d)" || exit 1
     trap 'rm -rf -- "$work"' EXIT
     cd "$work" || exit 1
@@ -65,9 +65,9 @@ _safety_case() (
             "$BASH" "$app" </dev/null
             [[ $? == 2 ]] || exit 1 ;;
         cancel)
-            if command -v xsltproc >/dev/null; then extra=$'n\n'; fi
-            printf '127.0.0.1\n1\n\n\n%soutput\nn\n' "$extra" | "$BASH" "$app" --wizard > wizard.log
+            printf '127.0.0.1\n1\n\n\nn\noutput\nn\n' | "$BASH" "$app" --wizard > wizard.log
             rc=$?
+            grep -q "Save summary.html" wizard.log || exit 1
             [[ "$rc" == 1 && ! -e output ]] && grep -q 'Stopped' wizard.log || exit 1 ;;
         eof)
             "$BASH" "$app" --wizard </dev/null

@@ -104,7 +104,7 @@ A guided setup asks you seven simple questions:
 2. **What kind of scan.** Press Enter for "Standard".
 3. **How fast.** Press Enter for "Normal".
 4. **Run without more questions?** Press Enter (yes).
-5. **HTML report?** Press Enter (yes).
+5. **Save summary.html?** Press Enter for a browser report. No extra software is needed.
 6. **Folder for results.** Press Enter.
 7. **Do you have permission?** Type `y`. It's your own machine.
 

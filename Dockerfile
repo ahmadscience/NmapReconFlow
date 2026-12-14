@@ -4,7 +4,7 @@ LABEL maintainer="NmapReconFlow" \
       description="Automated nmap reconnaissance workflow"
 
 # nmap + the recon tools NmapReconFlow recommends, in one layer.
-# perl provides process-group handling; xsltproc renders --html reports.
+# perl provides process-group handling.
 RUN apt-get update -qq && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         bash \
@@ -12,7 +12,6 @@ RUN apt-get update -qq && \
         nmap \
         iputils-ping \
         dnsutils \
-        xsltproc \
         curl \
         seclists \
         dirb \
