@@ -2,10 +2,13 @@
 # NmapReconFlow - Nmap scan functions
 
 # Fast full-range port discovery feeding nmap.
-# Echoes a comma-separated open-port list on success, nothing otherwise.
+# Sets discoveredPorts to a comma-separated open-port list, or empty. Call it
+# directly, not in $(...): a subshell loses the signal handlers and Ctrl+C
+# would leave the discovery tool running.
 # Controlled by FAST_DISCOVERY (none|rustscan|naabu|masscan).
 fastDiscovery() {
     local host="$1"
+    discoveredPorts=""
     [ "${FAST_DISCOVERY:-none}" = "none" ] && return 1
 
     local tool="${FAST_DISCOVERY}"
@@ -34,7 +37,7 @@ fastDiscovery() {
             run_with_timeout "${TIMEOUT_NMAP_PORT}" "naabu" \
                 naabu -host "${host}" -silent -rate "${FAST_DISCOVERY_RATE}" >"${outfile}" 2>/dev/null || true
             # naabu lines: "host:port"
-            ports="$(awk -F: 'NF>1{print $NF}' "${outfile}" | paste -sd, -)"
+            ports="$(awk -F: '/^[^ ]+:[0-9]+$/ {print $NF}' "${outfile}" | paste -sd, -)"
             ;;
         masscan)
             run_with_timeout "${TIMEOUT_NMAP_PORT}" "masscan" \
@@ -46,7 +49,7 @@ fastDiscovery() {
 
     if [ -n "${ports}" ]; then
         printf "${GREEN}Fast discovery found ports: ${ports}${NC}\n" >&2
-        printf '%s' "${ports}"
+        discoveredPorts="${ports}"
         return 0
     fi
 
@@ -79,6 +82,7 @@ networkScan() {
         echo >"nmap/Network_${HOST}.nmap"
         local ip
         for ip in $(seq 0 254); do
+            is_excluded "${subnet%.0}.${ip}" && continue
             (ping -c 1 -${PING_TIMEOUT_FLAG} 1 "$(echo "$subnet" | sed 's/..$//').$ip" 2>/dev/null | grep 'stat' -A1 | xargs | grep -v ', 0.*received' | awk '{print $2}' >>"nmap/Network_${HOST}.nmap") &
         done
         wait
@@ -165,9 +169,8 @@ fullScan() {
 
     if ! $REMOTE; then
         local portSpec="-p-"
-        local discovered
-        if discovered="$(fastDiscovery "${HOST}")"; then
-            portSpec="-p${discovered}"
+        if fastDiscovery "${HOST}"; then
+            portSpec="-p${discoveredPorts}"
         fi
         nmapProgressBar "nmap/Full_${HOST}.nmap" 3 "${TIMEOUT_NMAP_FULL}" \
             ${nmapType} ${portSpec} --max-retries "${NMAP_MAX_RETRIES}" \
@@ -357,6 +360,18 @@ vulnsScan() {
         else
             portType="all"
             ports="${allPorts}"
+        fi
+
+        # An empty -p list is an nmap error, not a scan result.
+        if [ -z "${ports}" ]; then
+            printf "${YELLOW}No confirmed open TCP ports. Nothing to check.\n${NC}"
+            case "${PHASE_STATUS[Port]:-}" in
+                error|timeout)
+                    PHASE_NOTE["Vulns"]="port discovery did not finish"
+                    return 125 ;;
+            esac
+            PHASE_NOTE["Vulns"]="no confirmed open ports"
+            return 0
         fi
 
         local nmap_scripts_dir

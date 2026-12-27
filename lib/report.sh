@@ -11,6 +11,9 @@ parse_nmap_ports() {
         gsub(/[|]/, " or ", state);
         ver=""; for(i=4;i<=NF;i++) ver=ver" "$i;
         gsub(/^[ \t]+|[ \t]+$/,"",ver);
+        # The remote host controls this text. A "|" would shift every later
+        # column of the report. The original stays in the .nmap file.
+        gsub(/[|]/, "/", service); gsub(/[|]/, "/", ver);
         print port"|"proto"|"state"|"service"|"ver
     }' "$file"
 }
@@ -327,13 +330,14 @@ report_phase_detail() {
                 resumed) meaning='Previously completed. No fresh result.' ;;
                 'needs root') meaning='Skipped because permission was unavailable.' ;;
                 'discovery did not run') meaning='Skipped because no discovery result was available.' ;;
+                'port discovery did not finish') meaning='Skipped because port discovery did not finish.' ;;
                 'UDP discovery did not finish') meaning='Skipped because UDP discovery did not finish.' ;;
                 *) meaning='Skipped. No new result from this step.' ;;
             esac ;;
         running) meaning='No finish was recorded.' ;;
         *) meaning='No outcome recorded. Completion is unknown.' ;;
     esac
-    elapsed="—"
+    elapsed="n/a"
     if [[ -n "${PHASE_START[$phase]:-}" && -n "${PHASE_END[$phase]:-}" ]]; then
         elapsed="$(format_duration $((PHASE_END[$phase] - PHASE_START[$phase])))"
     fi
@@ -489,7 +493,7 @@ generate_report() {
         printf '**Confirmed open ports: %d. Uncertain port states: %d.**\n\n' "${confirmed:-0}" "${uncertain:-0}"
         printf '**Service identified by a probe: %d. Name from the port number only (a guess): %d. Not identified: %d.**\n\n' \
             "${probe:-0}" "${port_table:-0}" "${not_identified:-0}"
-        echo "A port that is not listed was not checked during this run, or it did not answer. This is not the same as closed."
+        echo "A port that is not listed was outside this scan or was not reported as open. This is not the same as closed: it may be filtered or unchecked."
         echo "A service name without version text can come from the port number alone. Treat it as a guess until a probe confirms it."
         echo
         echo "## What do the results mean?"

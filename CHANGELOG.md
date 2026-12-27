@@ -8,6 +8,29 @@ confirmation, live pause/continue and runtime speed controls. The
 [roadmap](ROADMAP.md#limits-and-known-limits) lists the remaining limits. No
 release has been published yet.
 
+### Fixed: scope, reports and settings
+
+- **Exclusions (`-x`, `EXCLUDE_FILE`) could be bypassed.** Fixed cases: a host
+  name that resolves to an excluded address, a second entry on one line, IPv6
+  ranges and alternative IPv6 spellings, and the `/24` sweep of `-t Network`.
+  Nmap now also receives the list through `--excludefile` on every scan.
+  **Action needed:** entries that cannot be enforced, such as `10.0.0.1-5`, were
+  silently ignored and now stop the run with exit code 1.
+- A `|` in a service banner no longer breaks the YAML header or shifts columns in
+  CSV and JSON. It is written as `/`.
+- `Vulns` without open ports finishes with a note. It used to send an invalid
+  port list to Nmap and report a failure.
+- A failed DNS lookup is no longer shown as an address, and aliases resolve to
+  their address.
+- Ctrl+C reaches rustscan, naabu and masscan. Live control messages no longer
+  mix with the ports they find.
+- Repeating a scan in the same folder now says that saved results were reused.
+- `TIMEOUT_CAMPAIGN`, `DEFAULT_SCAN_TYPE`, `FFUF_RATE` and `WPSCAN_THROTTLE` were
+  documented but never had an effect. They are removed from the example file and
+  still accepted in existing files.
+- Reports no longer claim that every unlisted port was unchecked.
+- New `tests/test_docs.py` checks links, option lists, settings and punctuation.
+
 ### Upgrading from 2.x
 
 This development version includes breaking changes. No release has been published.
@@ -181,7 +204,7 @@ This development version includes breaking changes. No release has been publishe
 
 ### Changed
 - The script re-launches itself with bash when started via `sh`/`zsh`, and with Homebrew bash on macOS.
-- Hostname validation accepts single labels (`dc01`) and long TLDs (`.internal`). IPv4 octets must be 0–255.
+- Hostname validation accepts single labels (`dc01`) and long TLDs (`.internal`). IPv4 octets must be 0 to 255.
 - IPv6 targets get bracketed URLs and `-6` on recon nmap commands.
 - `-o` now sets where campaign directories are created.
 - `--parallel` must be a positive integer, and flags that take a value reject a missing one.

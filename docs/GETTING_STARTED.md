@@ -1,4 +1,4 @@
-# Getting Started with NmapReconFlow
+# Getting started with NmapReconFlow: your first Nmap scan
 
 **Start in your browser.** [Read a sample Nmap report](READING_REPORTS.md)
 and learn what an open port means. No installation or network access is
@@ -158,7 +158,7 @@ Results go in a folder named after your target (e.g. `127.0.0.1/`).
 
 | Open this | What it is |
 |-----------|------------|
-| `summary.md` | **Start here.** Read [What finished?](READING_REPORTS.md#did-the-work-finish) for each step’s outcome and any gaps. |
+| `summary.md` | **Start here.** Read [What finished?](READING_REPORTS.md#did-the-work-finish) for each step's outcome and any gaps. |
 | `summary.html` | [Offline browser report](READING_REPORTS.md#read-the-html-report) with step outcomes and explanations. Double-click to open it. |
 | `exports/urls.txt` | Every website found, one per line |
 | `exports/services.csv` | All open ports and software, opens in Excel/LibreOffice/Numbers |
@@ -192,7 +192,7 @@ It shows a summary and a menu. Type a number and press Enter:
 | `Port` | Finds open ports | ~15 s | You want a quick look |
 | `Script` | Ports + software versions | ~5 min | **Good default** |
 | `Full` | All 65,535 ports; software details follow on the open extras | ~5-10 min | Things might hide on unusual ports |
-| `Vulns` | Looks up known vulnerabilities | ~5-15 min | You want to know what's exploitable |
+| `Vulns` | Looks up known vulnerabilities | ~5-15 min | You want CVE references to review |
 | `Recon` | Standard scan + suggestions for review | varies | Websites and services to dig into |
 | `All` | Everything, including UDP | ~20-30 min | You want the full picture and can wait |
 | `UDP` | UDP ports (needs `sudo`); details on the open extras | ~5 min | DNS, SNMP and similar services |
@@ -225,7 +225,7 @@ nmapReconFlow -H 10.10.10.5 -t All -a --profile aggressive
 # Save results in a folder you choose
 nmapReconFlow -H 10.10.10.5 -t Script -a -o my-results
 
-# Never touch certain machines (one IP or range per line in skip.txt)
+# Never touch certain machines (IPs, ranges or names in skip.txt)
 nmapReconFlow -H 192.168.1.0/24 -t Port -a -x skip.txt
 
 # Compare two scans: what's new, what closed?
@@ -282,8 +282,10 @@ and open `RECOVERY.txt` to see which files were saved.
 | `Local config requires explicit consent` | Move the local settings file aside if you do not recognize it. Review the [configuration guide](../README.md#configuration). |
 | `has been retired` | See the [upgrade notes](../CHANGELOG.md) for the settings to remove. |
 | UDP phase says `skipped (needs root)` | Run with `sudo`, or run `sudo -v` first |
-| `Invalid IP or URL!` | Check for typos: an IP looks like `10.10.10.5`, a name like `example.com` |
+| `Invalid target` | Check for typos: an IP looks like `10.10.10.5`, a name like `example.com` |
 | `Host is likely running ...` looks wrong | It's a guess from network behaviour; the script scan's result is more reliable |
+| `Unsupported exclusion entry` | Use IP addresses, CIDR ranges or names in the `-x` file. Write `10.0.0.1-5` as separate addresses. Nothing was scanned. |
+| `Reusing ... from an earlier run` | The folder already holds this result. Choose a new folder with `-o` for a fresh scan. |
 | No open ports found | The target may be off, or blocking scans: try `-t Full`, check the IP, check your VPN |
 | The program stopped unexpectedly | Keep the folder. [Copy the saved files](RESULTS.md#save-a-copy-after-an-interruption). A phase that had not finished may have only partial results. |
 | A pasted target was rejected | Read the reason in the preview (for example `host:port` or `http://`). Fix that entry and run again. Commas, spaces and newlines are all valid separators. |

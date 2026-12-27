@@ -1,4 +1,4 @@
-# Exploring and Comparing Results
+# Explore, compare and recover Nmap results
 
 These modes read existing output only. They don't scan and don't need nmap, so
 you can copy a results folder to another machine (e.g. from a Kali VM to your
@@ -84,7 +84,7 @@ information. `progress.md` records a running phase at its start and a finish
 when it ends, but it cannot restore data that never reached the disk.
 
 1. Find the results folder. Look for a folder named `nmap` or files named
-   `summary.md` or `nmapReconFlow_…txt`. For a group of results, choose
+   `summary.md` or `nmapReconFlow_*.txt`. For a group of results, choose
    their common results folder. Select only a dedicated results folder,
    since the helper also copies logs in subfolders.
 2. Open a terminal in the project checkout. With Python 3 on macOS or Linux,

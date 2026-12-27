@@ -139,7 +139,7 @@ assert_match 'No CVE references' "$_html_empty" 'HTML explains missing CVEs'
 assert_match 'All listed steps finished' "$(_render_sample_report complete html)" 'HTML reports successful steps'
 _html_unsafe="$(_render_sample_report unsafe html)"
 assert_match '&lt;script&gt;alert' "$_html_unsafe" 'HTML escapes metadata'
-assert_match '&lt;img src=x onerror=oops&gt; A&amp;B[|]C' "$_html_unsafe" 'HTML escapes service text with pipes'
+assert_match '&lt;img src=x onerror=oops&gt; A&amp;B/C' "$_html_unsafe" 'HTML escapes service text and keeps pipes out of columns'
 assert_match "default-src 'none'" "$_html_unsafe" 'offline report disallows external loads'
 assert_eq 0 "$(grep -Eic '<(img|script|iframe|object|embed|link)[ >]' <<< "$_html_unsafe")" 'no active markup from untrusted text'
 

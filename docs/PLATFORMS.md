@@ -1,4 +1,4 @@
-# Platform Guide
+# Platform guide: Kali, Debian, Ubuntu, macOS and Docker
 
 | Platform | Status | Install |
 |----------|--------|---------|
@@ -7,7 +7,7 @@
 | Ubuntu 22.04+ | CI-tested | `sudo ./install.sh --with-deps --with-recon` |
 | macOS 13+ (Intel & Apple Silicon) | CI-tested | `brew install bash nmap`, then `./install.sh` |
 | Fedora/RHEL, Arch | best effort | `install.sh` knows dnf/pacman; not in CI |
-| Docker (Kali image) | — | see below; use `-it` for live controls |
+| Docker (Kali image) | Build tested in CI | see below; use `-it` for live controls |
 | Windows (native) | not supported | Use WSL2 and the Linux instructions, or Docker |
 
 CI (`.github/workflows/ci.yml`) runs the unit tests and `tests/e2e.sh` (real
@@ -112,9 +112,9 @@ default capabilities include `NET_RAW`, which nmap's SYN/UDP scans need.
 | Symptom | Cause / fix |
 |---------|-------------|
 | `requires bash 4.3+` on macOS | `brew install bash` |
-| `Missing tools (will be skipped): ...` | install with the printed command, or `install.sh --with-recon` |
 | UDP phase `skipped (needs root)` | run as root or `sudo -v` before an autopilot run |
-| `Exclude file not found` | `-x` needs an existing file (one IP/CIDR/hostname per line, `#` comments) |
+| `Cannot read exclusion file` | `-x` needs an existing, readable file |
+| `Unsupported exclusion entry` | Use IPv4 or IPv6 addresses, CIDR ranges or host names. Other formats stop the run, because an ignored entry would be scanned |
 | Missing `summary.html` | Check that HTML output was selected and reporting is enabled. Check the output folder and available disk space. |
 | `ndiff` Python `TypeError` | upstream ndiff bug; use `--diff` |
 | One port takes ~2 minutes in the Script scan | nmap couldn't identify that service, so version detection tries all ~30 probes (5 s timeout each). Normal on every OS; recognised services take seconds. (In CI this shows up on macOS because nmap there doesn't recognise the Python test server; real servers such as Apache are identified in ~7 s on macOS, same as Linux.) |

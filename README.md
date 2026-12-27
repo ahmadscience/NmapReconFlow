@@ -1,72 +1,97 @@
-# NmapReconFlow
+# NmapReconFlow: automated Nmap scans with readable reports
 
-NmapReconFlow is an open-source Bash project that automates Nmap workflows
-and organizes results into Markdown, JSON and HTML reports. It is based on
-[nmapAutomator](https://github.com/21y4d/nmapAutomator) by @21y4d.
+[![CI](https://github.com/ahmadscience/NmapReconFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/ahmadscience/NmapReconFlow/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**New to Nmap?** [Read a sample report in two minutes](docs/READING_REPORTS.md).
-You can follow along in your browser without installing anything or sending
-network traffic. Only test systems you own or have explicit permission to assess.
+NmapReconFlow is a free, open-source Bash tool that runs Nmap scans in a fixed
+order and turns the results into Markdown, JSON, HTML and CSV reports. It scans
+one host or a list of hosts, keeps a record of its progress, and can continue
+after an interruption. It runs on Kali Linux, Debian, Ubuntu and macOS, and it
+is based on [nmapAutomator](https://github.com/21y4d/nmapAutomator) by @21y4d.
 
-Already have a checkout? Try `sh nmapReconFlow.sh --sample` for a short
-offline lesson. It works with the shell included in macOS, without Nmap.
+Penetration testers, students and administrators can use it to map the open
+ports and services of systems they are allowed to test.
+**Only scan systems you own or have written permission to test.**
 
-**Interrupted run?** [Preserve saved text files](docs/RESULTS.md#save-a-copy-after-an-interruption) before reusing the folder.
-[Check your copy](docs/RESULTS.md#check-a-saved-copy) or
-[recover intact files](docs/RESULTS.md#recover-intact-files-from-a-backup)
-from a damaged backup.
+## Quick start
+
+```bash
+git clone https://github.com/ahmadscience/NmapReconFlow.git
+cd NmapReconFlow
+sudo ./install.sh --with-deps      # macOS: brew install bash nmap
+./nmapReconFlow.sh -H 127.0.0.1 -t Script --html
+```
+
+This finds common open TCP ports on your own machine, identifies the software
+behind them and saves `summary.md` and `summary.html` in a folder named
+`127.0.0.1`. Run `./nmapReconFlow.sh` with no options for a guided setup.
+
+**New to Nmap?** [Read a sample report in two minutes](docs/READING_REPORTS.md),
+or run `sh nmapReconFlow.sh --sample` for a short offline lesson. Neither
+sends network traffic, and the lesson works without Nmap.
 
 [Getting started](docs/GETTING_STARTED.md) · [Reading saved results](docs/RESULTS.md) ·
-[Protecting private data](SECURITY.md) · [Planned features](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
-
-**What works today?** Paste targets separated by commas, spaces or newlines.
-Discovery and service identification are separate steps, and the report marks
-ports as confirmed or uncertain. `progress.md` is saved during a run,
-`--recover DIR` explains an interrupted folder, and `--resume` asks before
-more traffic. Live pause and speed controls work on a terminal. The remaining
-limits are listed in [ROADMAP.md](ROADMAP.md#limits-and-known-limits).
-
-> **Upgrading from 2.x?** [Read the migration notes](CHANGELOG.md).
-> Generated follow-ups are saved for review only. The earlier scan phases
-> still contact the selected systems. Use the sample report for offline learning.
-
+[Protecting private data](SECURITY.md) · [Planned features](ROADMAP.md) · [Contributing](CONTRIBUTING.md) ·
 [Report a bug](https://github.com/ahmadscience/NmapReconFlow/issues/new/choose) ·
 [Report a security issue privately](https://github.com/ahmadscience/NmapReconFlow/security/advisories/new)
 
+> **Status:** the current version is 3.0.0-dev. No release has been published.
+> **Upgrading from 2.x?** [Read the migration notes](CHANGELOG.md).
+> Generated follow-up commands are now saved for review and never run.
+
+## What NmapReconFlow adds to nmapAutomator
+
+This table compares NmapReconFlow with the nmapAutomator revision it was forked
+from (10 April 2021). nmapAutomator may have changed since then.
+
+| | nmapAutomator (forked revision) | NmapReconFlow |
+|---|---|---|
+| Targets per run | One host | One host, a pasted list, a file, stdin or a CIDR range |
+| Reports | Nmap text files and the console log | The same, plus Markdown, JSON, HTML, CSV, JSONL and merged Nmap XML |
+| Interrupted run | Start again | `--recover` explains what was saved, `--resume` continues |
+| Scope control | None | `-x` file of addresses, ranges and names that are never scanned |
+| Time limits | None | A limit for each scan step |
+| Speed | Fixed | Three profiles, and live pause and speed keys |
+| Compare two runs | No | `--diff` lists new, closed and changed services |
+| Follow-up tools (ffuf, nikto and others) | Can run them for you | Suggests commands for review, never runs them |
+| Shell | POSIX `sh` | Bash 4.3 or newer |
+
+Choose nmapAutomator if you want follow-up tools to start automatically or need
+a script for plain `sh`. Choose NmapReconFlow if you scan several hosts, need
+reports or have to stay inside an agreed scope.
+
 <details>
-<summary>Changes since nmapAutomator</summary>
+<summary>All features</summary>
 
-NmapReconFlow is a major overhaul of nmapAutomator with these improvements:
-
-- **Autopilot mode** (`-a`) — run the entire pipeline unattended, zero prompts.
-- **Multi-target campaigns** (`-f targets.txt`) — give it a file of IPs and forget. Sequential by default, parallel with `-P N`.
-- **Progress dashboard** — real-time status of each scan phase with elapsed time.
-- **Summary report** — generates `summary.md` with YAML front matter (AI/tool readable) and markdown body (human readable). Includes port discovery timeline and finding confidence levels.
-- **Signal handling** — Ctrl+C cleans up all background processes. No more orphaned nmap jobs.
-- **Cross-platform** — tested in CI on macOS, Kali, Debian and Ubuntu with real nmap scans.
-- **Configurable** — rate limits, timeouts, wordlist paths, tool preferences via config file.
-- **Fast port discovery** — optionally feed the Full scan with rustscan/naabu/masscan so nmap only scans open ports (minutes → seconds).
-- **CIDR & IPv6 targets** — `-H 10.0.0.0/24` auto-expands into a campaign; IPv6 targets scanned with `nmap -6`.
-- **JSON output** — `--format json` (or `both`) writes `summary.json` for tooling.
-- **Nmap XML** — `-oX` written alongside `-oN`, available separately for technical review.
-- **searchsploit** — offline Exploit-DB lookup against the scan's XML.
-- **Dry-run & resume** — `--dry-run` shows settings offline; `--resume` skips already-completed phases.
-- **HTML report** — `--html` saves a [standalone browser report](docs/READING_REPORTS.md#read-the-html-report) explaining what finished and what the results mean.
-- **Notifications** — set `NOTIFY_WEBHOOK` to ping Slack/Discord/a generic webhook when a scan or campaign finishes.
-- **Scan profiles** — `--profile stealth|normal|aggressive` presets nmap timing, rate, retries, and scan-delay in one flag.
-- **Per-port output dirs** — `--per-port-dirs` groups recon output under `recon/<port>/` (AutoRecon-style) instead of a flat folder.
-- **Guided setup** — run with no options (or `--wizard`) to answer a few plain questions instead of learning flags; it shows the equivalent command so you learn as you go.
-- **Docker & installer** — `Dockerfile` (Kali + tools) and `install.sh` (`--with-deps`, `--with-recon`).
-- **Exports for other tools** — every run writes `exports/`: `services.csv`/`.jsonl`, `urls.txt`, `host_port.txt`, port lists, per-service target lists, and one merged nmap XML/gnmap (Metasploit `db_import`, nuclei, httpx, brutespray, spreadsheets).
-- **Explore results** — `--explore <dir>` browses a target or campaign (interactive menu, or views like `ports http`, `urls`, `vulns`, `search <regex>`).
-- **Diff runs** — `--diff <old> <new>` shows new/closed ports, changed versions and CVE changes (exit 1 when something changed: cron-friendly).
-- **Scope control** — `-x/--exclude <file>` never scans listed IPs/CIDRs/hosts (single, campaign and CIDR modes).
-- **Pipe targets in** — `echo 10.0.0.1 | nmapReconFlow.sh -f - -t Port`.
-- **Paste a list** — `-H "a, b c"` accepts commas, spaces and newlines, removes duplicates and explains rejected entries before scanning.
-- **Incremental progress** — `progress.md` and a timestamped event record are saved during the run, so an interruption leaves usable facts behind.
-- **Recovery and resume** — `--recover DIR` is a read-only report; `--resume` shows what will run and asks before making more traffic.
-- **Live controls** — on a terminal, pause (`p`), continue (`c`) and change speed (`1`/`2`/`3`) without restarting. Keys and limits are shown by `?`.
-- **Discovery before service identification** — `Full` and `UDP` finish discovery first; only ports recorded as exactly `open` are probed.
+- **Autopilot mode** (`-a`): run all steps without prompts.
+- **Multi-target campaigns** (`-f targets.txt`): scan every target in a file. Sequential by default, parallel with `-P N`.
+- **Progress dashboard**: real-time status of each scan phase with elapsed time.
+- **Summary report**: generates `summary.md` with YAML front matter (AI/tool readable) and markdown body (human readable). Includes port discovery timeline and finding confidence levels.
+- **Signal handling**: Ctrl+C cleans up all background processes.
+- **Cross-platform**: tested in CI on macOS, Kali, Debian and Ubuntu with real nmap scans.
+- **Configurable**: rate limits, timeouts, wordlist paths, tool preferences via config file.
+- **Fast port discovery**: optionally feed the Full scan with rustscan/naabu/masscan so nmap only checks the ports that tool reports as open.
+- **CIDR & IPv6 targets**: `-H 10.0.0.0/24` auto-expands into a campaign; IPv6 targets scanned with `nmap -6`.
+- **JSON output**: `--format json` (or `both`) writes `summary.json` for tooling.
+- **Nmap XML**: `-oX` written alongside `-oN`, available separately for technical review.
+- **searchsploit**: suggests an offline Exploit-DB lookup command for the scan's XML.
+- **Dry-run & resume**: `--dry-run` shows settings offline; `--resume` skips already-completed phases.
+- **HTML report**: `--html` saves a [standalone browser report](docs/READING_REPORTS.md#read-the-html-report) explaining what finished and what the results mean.
+- **Notifications**: set `NOTIFY_WEBHOOK` to ping Slack/Discord/a generic webhook when a scan or campaign finishes.
+- **Scan profiles**: `--profile stealth|normal|aggressive` presets nmap timing, rate, retries, and scan-delay in one flag.
+- **Per-port output dirs**: `--per-port-dirs` groups recon output under `recon/<port>/` (AutoRecon-style) instead of a flat folder.
+- **Guided setup**: run with no options (or `--wizard`) to answer a few plain questions instead of learning flags; it shows the equivalent command so you learn as you go.
+- **Docker & installer**: `Dockerfile` (Kali + tools) and `install.sh` (`--with-deps`, `--with-recon`).
+- **Exports for other tools**: every run writes `exports/`: `services.csv`/`.jsonl`, `urls.txt`, `host_port.txt`, port lists, per-service target lists, and one merged nmap XML/gnmap (Metasploit `db_import`, nuclei, httpx, brutespray, spreadsheets).
+- **Explore results**: `--explore <dir>` browses a target or campaign (interactive menu, or views like `ports http`, `urls`, `vulns`, `search <regex>`).
+- **Diff runs**: `--diff <old> <new>` shows new/closed ports, changed versions and CVE changes (exit 1 when something changed: cron-friendly).
+- **Scope control**: `-x/--exclude <file>` never scans listed addresses, ranges or hosts. See [Scope exclusions](#scope-exclusions).
+- **Pipe targets in**: `echo 10.0.0.1 | nmapReconFlow.sh -f - -t Port`.
+- **Paste a list**: `-H "a, b c"` accepts commas, spaces and newlines, removes duplicates and explains rejected entries before scanning.
+- **Incremental progress**: `progress.md` and a timestamped event record are saved during the run, so an interruption leaves usable facts behind.
+- **Recovery and resume**: `--recover DIR` is a read-only report; `--resume` shows what will run and asks before making more traffic.
+- **Live controls**: on a terminal, pause (`p`), continue (`c`) and change speed (`1`/`2`/`3`) without restarting. Keys and limits are shown by `?`.
+- **Discovery before service identification**: `Full` and `UDP` finish discovery first; only ports recorded as exactly `open` are probed.
 
 </details>
 
@@ -130,6 +155,27 @@ list with no valid target exits **1**. Neither creates a campaign folder. Each
 target gets its own output directory, and a campaign summary is generated at
 the end.
 
+### Scope Exclusions
+Put everything that must not be scanned in a file and pass it with `-x`:
+
+```text
+# one or more entries per line
+10.0.0.5, 10.0.0.6
+10.0.20.0/24
+2001:db8:5::/48
+printer.example.com
+```
+
+```bash
+./nmapReconFlow.sh -H 10.0.0.0/16 -t Port -a -x exclude.txt
+```
+
+- Entries can be IPv4 or IPv6 addresses, CIDR ranges and host names.
+- A host name on the target list is refused if it resolves to an excluded address.
+- The addresses of excluded names are looked up at the start of the run.
+- The list is also passed to Nmap with `--excludefile`, so a `Network` sweep skips those hosts.
+- An entry that cannot be enforced, such as `10.0.0.1-5`, stops the run before any scan.
+
 ### Progress and Recovery
 
 - `progress.md` is rewritten atomically at every phase start, finish and skip,
@@ -150,6 +196,10 @@ the end.
   `-H <host> -t <type> -o <campaign>/<target-dir> --resume`.
 - A stop (Ctrl+C or `q`) is not a pause. Recovery reads saved records only; it
   cannot restore data that was never written.
+- Running the same scan into the same folder again without `--resume` reuses
+  finished Nmap files and says so. Choose a new `-o` folder for fresh results.
+- A scan exits 0 when the run reaches its end, even if one step failed. In
+  scripts, check `--recover DIR`, which exits 1 for failed or unfinished steps.
 
 ### Summary Report
 Open `summary.md` and start with [What finished?](docs/READING_REPORTS.md#did-the-work-finish)
@@ -175,7 +225,7 @@ Keep configs private, especially if they contain webhook URLs.
 
 ## Requirements
 
-- **bash** 4.3+ (macOS: `brew install bash`; the script re-launches itself with
+- **Bash** 4.3+ (macOS: `brew install bash`; the script re-launches itself with
   Homebrew bash automatically, and also works when started as `sh nmapReconFlow.sh`)
 - **nmap**
 - **perl** (process-group handling; preinstalled on macOS, Debian, Ubuntu, Kali)
@@ -225,9 +275,9 @@ docker run --rm -it --net=host -v "$PWD:/output" nmapreconflow -H 10.10.10.10 -t
 
 ## Usage
 
-```
-./nmapReconFlow.sh -h
+This is a shortened version of `./nmapReconFlow.sh --help`:
 
+```
 Usage: nmapReconFlow.sh -H/--host <TARGET-IP> -t/--type <TYPE>
        nmapReconFlow.sh -f/--file <TARGETS-FILE> -t/--type <TYPE>
 
@@ -257,6 +307,8 @@ Optional:
   --no-color                Plain output (also NO_COLOR=1; automatic when piped)
   --wizard                  Guided setup: answer a few questions (also: run with no options)
   -v, --version             Print version
+  -h, --help                Show all options
+  --sample                  Show a short offline lesson (use it alone)
 
 Results tools (no scanning, no nmap needed):
   --explore <DIR> [VIEW]    Browse results; VIEW: summary, hosts, ports [FILTER],
@@ -308,7 +360,6 @@ Rejected entries explain the fix, for example an `http://` prefix, a
 
 # Targets from a pipe, with a scope exclusion list
 cat scope.txt | ./nmapReconFlow.sh -f - -t All -a -x out-of-scope.txt
-
 ```
 
 ### Exploring Results
@@ -378,6 +429,38 @@ target_ip/
   summary.json                  # Machine-readable (when --format json/both)
   nmapReconFlow_target_All.txt  # Full console output
 ```
+
+## Frequently asked questions
+
+### How do I scan multiple hosts with Nmap and get one report?
+Run `./nmapReconFlow.sh -f targets.txt -t Script -a`. Each host gets its own
+folder. `campaign_summary.md` lists all hosts, and the campaign's `exports/`
+folder combines every service in one CSV file.
+
+### How do I convert Nmap results to CSV, JSON or HTML?
+NmapReconFlow writes `exports/services.csv` and `services.jsonl` after every
+scan. Add `--format json` for `summary.json` and `--html` for `summary.html`.
+It can only convert folders that it created, not other Nmap output files.
+
+### Can I resume an interrupted Nmap scan?
+Yes, step by step. Repeat the command with `--resume`. Finished steps are
+reused. The step that was interrupted starts again from the beginning.
+
+### Does it exploit or attack the target?
+It does not guess passwords or start exploit tools. The `Vulns` type does run
+Nmap's `vuln` script category, and some of those scripts test for a flaw by
+trying it. They can disturb fragile services or trigger alarms. `Port`, `Full`
+and `UDP` do not use that category.
+
+### Does a CVE in the report mean the system is vulnerable?
+No. A CVE is listed because a detected version or a script matched it. Compare
+the installed version and its patches with the vendor's advisory.
+
+### Does it work on Windows?
+Not natively. Use WSL2 with the Linux instructions, or Docker.
+
+### Does it need root?
+Only UDP scans need root. Without it, UDP is skipped and the other scans run.
 
 ## Documentation
 

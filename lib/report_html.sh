@@ -111,7 +111,7 @@ _html_stages() {
     echo '<p>A step can finish without finding anything. That is different from a step that failed or did not run.</p>'
     printf '<p class="note"><strong>Confirmed open ports: %d. Uncertain port states: %d.</strong></p>\n' "$confirmed" "$uncertain"
     printf '<p class="note"><strong>Service identified by a probe: %d. Name from the port number only (a guess): %d. Not identified: %d.</strong></p>\n' "$probe" "$port_table" "$not_identified"
-    echo '<p>A port that is not listed was not checked during this run, or it did not answer. This is not the same as closed.</p>'
+    echo '<p>A port that is not listed was outside this scan or was not reported as open. This is not the same as closed: it may be filtered or unchecked.</p>'
     echo '<p>A service name without version text can come from the port number alone. Treat it as a guess until a probe confirms it.</p></section>'
 }
 
@@ -157,7 +157,7 @@ _html_phases() {
         esac
         _html_printf '<tr><th scope="row">%s<small>%s</small></th><td><span class="tag %s">%s</span></td><td>%s</td><td data-label="Time">%s</td></tr>' "$phase" "$description" "$tone" "$badge" "$meaning" "$elapsed"
     done
-    echo '</tbody></table><p class="small">Time is shown in minutes and seconds. A dash means no duration was recorded. Reused steps are excluded from the finished count.</p></section>'
+    echo '</tbody></table><p class="small">Time is shown in minutes and seconds. n/a means no duration was recorded. Reused steps are excluded from the finished count.</p></section>'
 }
 
 _html_observations() {
