@@ -65,9 +65,11 @@ _scope_cli() (
 #!/usr/bin/env bash
 [ "$1" = -h ] && { echo "Nmap stub"; exit 0; }
 echo "$*" >> "$CALLS"
+ARGS="$*"
 out=""
 while [ $# -gt 0 ]; do [ "$1" = -oN ] && out="$2"; shift; done
 [ -n "$out" ] && printf '# Nmap\nPORT STATE SERVICE\n%s\n# Nmap done at now\n' "${ROWS:-}" > "$out"
+case " $ARGS " in *" ${FAIL_ON:-none} "*) exit 3 ;; esac
 exit 0
 STUB
     chmod +x bin/nmap
@@ -97,6 +99,20 @@ STUB
         reuse)
             run -H 127.0.0.1 -t Port -o out >/dev/null
             run -H 127.0.0.1 -t Port -o out | grep -c 'Reusing .*earlier run' ;;
+        failed)
+            FAIL_ON=127.0.0.1 run -H 127.0.0.1 -t Port -o out > log
+            echo "$?:$(grep -c 'failed or timed out steps: Port' log):$([ -s out/summary.md ] && echo report)" ;;
+        failed_campaign)
+            FAIL_ON=127.0.0.1 run -H "127.0.0.1 127.0.0.3" -t Port -o out > log
+            echo "$?:$(grep -c 'Targets with errors: 1 of 2' log)"
+            grep -hE '^    status:' out/campaign_*/campaign_summary.md | sort ;;
+        passed)
+            run -H 127.0.0.1 -t Port -o out >/dev/null
+            echo "$?" ;;
+        unsaved)
+            mkdir -p out/summary.html
+            run -H 127.0.0.1 -t Port --html -o out >/dev/null
+            echo "$?" ;;
         banner)
             ROWS='80/tcp open http Evil|x: [y' run -H 127.0.0.1 -t Port -o out >/dev/null
             grep -E '^    (version|discovered_in):' out/summary.md
@@ -111,6 +127,14 @@ assert_eq $'1\n1' "$(_scope_cli vulns)" "Vulns without open ports finishes and s
 assert_eq "1" "$(_scope_cli reuse)" "a repeated run says that old results were reused"
 assert_eq $'    version: "Evil/x: [y"\n    discovered_in: port_scan\n"127.0.0.1",80,"tcp","open","http","Evil/x: [y","port_scan"' \
     "$(_scope_cli banner)" "a pipe in a service banner cannot shift report columns"
+
+# --- exit codes: automation must be able to see a failed step ---
+assert_eq "0" "$(_scope_cli passed)" "a run without failed steps exits 0"
+assert_eq "1:1:report" "$(_scope_cli failed)" "a failed step exits 1 and still saves the report"
+assert_eq $'1:1\n    status: done\n    status: error' "$(_scope_cli failed_campaign)" "a campaign marks only the failed target"
+assert_eq "1" "$(_scope_cli unsaved)" "a report that cannot be saved exits 1"
+_failed_case() ( SCAN_PHASES=(Port UDP Full Vulns); PHASE_STATUS=([Port]=done [UDP]=skipped [Full]=timeout [Vulns]=error); failed_phases )
+assert_eq "Full Vulns" "$(_failed_case)" "timeouts and errors count as failed, skipped steps do not"
 
 # --- DNS answers that are not addresses ---
 _dns_case() ( _answer="$1"; host() { printf '%b' "${_answer}"; }; resolve_hostname www.example.com )

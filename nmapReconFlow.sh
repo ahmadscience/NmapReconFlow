@@ -450,12 +450,25 @@ main() {
     esac
 
     footer
-    generate_report "${HOST}"
+    local failedOutput=false failedSteps
+    generate_report "${HOST}" || failedOutput=true
     if [ "${GENERATE_EXPORTS}" = "true" ] && ! ${DRY_RUN}; then
-        generate_exports "${HOST}"
+        generate_exports "${HOST}" || failedOutput=true
     fi
     progress_finish_run
     control_shutdown
+
+    # Skipped steps are not failures: the report explains why they did not run.
+    failedSteps="$(failed_phases)"
+    if [ -n "${failedSteps}" ]; then
+        printf 'Finished with failed or timed out steps: %s. Exit code 1.\n' "${failedSteps}"
+        return 1
+    fi
+    if ${failedOutput}; then
+        printf 'The scan finished, but a report or export could not be saved. Exit code 1.\n'
+        return 1
+    fi
+    return 0
 }
 
 # Campaign output root: -o DIR if given, else the current directory.
@@ -559,5 +572,7 @@ _rc=$?
 _tee_pid=$!
 wait "${_tee_pid}" 2>/dev/null || true
 
-send_notification "NmapReconFlow: ${TYPE} scan of ${HOST} complete. Results in ${OUTPUTDIR}/"
+_outcome="complete"
+[ "${_rc}" -eq 0 ] || _outcome="finished with errors"
+send_notification "NmapReconFlow: ${TYPE} scan of ${HOST} ${_outcome}. Results in ${OUTPUTDIR}/"
 exit ${_rc}

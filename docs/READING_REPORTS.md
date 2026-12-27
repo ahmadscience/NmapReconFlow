@@ -144,8 +144,9 @@ for a service and are not counted as confirmed open.
 ## Why does a campaign say "Unknown" or "0"?
 
 In `campaign_summary.md`, each row describes an overall job. **Done** means
-the job ended successfully. Open the individual `summary.md` to see if a
-step failed or was skipped.
+that no step failed or timed out. **Error** means that at least one did, or the
+job stopped early. Open the individual `summary.md` for details and to see if a
+step was skipped.
 
 | Report value | Meaning |
 | --- | --- |

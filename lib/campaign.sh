@@ -216,12 +216,16 @@ run_campaign() {
     printf "${YELLOW}Results in: ${campaign_dir}/${NC}\n"
     printf "${YELLOW}Summary: ${campaign_dir}/campaign_summary.md${NC}\n"
 
-    send_notification "NmapReconFlow campaign complete: ${total} target(s), type ${TYPE}. Results in ${campaign_dir}/"
-
-    local ft
+    local ft failed=0
     for ft in "${targets[@]}"; do
-        [ "${campaign_status[$ft]:-}" = "done" ] || return 1
+        [ "${campaign_status[$ft]:-}" = "done" ] || failed=$((failed + 1))
     done
+    send_notification "NmapReconFlow campaign complete: ${total} target(s), ${failed} with errors, type ${TYPE}. Results in ${campaign_dir}/"
+
+    if [ "${failed}" -gt 0 ]; then
+        printf 'Targets with errors: %d of %d. Exit code 1.\n' "${failed}" "${total}"
+        return 1
+    fi
     return 0
 }
 
@@ -270,7 +274,7 @@ _campaign_generate_summary() {
 
         echo "## Results"
         echo ""
-        echo "The status describes the overall job. A job marked **done** can still have failed or skipped steps."
+        echo "The status describes the overall job. **Done** means no step failed or timed out, but steps can still be skipped. **Error** means that at least one step failed."
         echo "Read **What finished?** in each summary.md for details."
         echo
         echo "**Unknown** means the saved report is missing, incomplete or lacks the required fields."

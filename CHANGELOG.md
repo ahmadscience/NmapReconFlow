@@ -8,6 +8,14 @@ confirmation, live pause/continue and runtime speed controls. The
 [roadmap](ROADMAP.md#limits-and-known-limits) lists the remaining limits. No
 release has been published yet.
 
+### Changed: exit codes
+
+- A scan now exits 1 when a step fails or times out, or a report cannot be saved.
+  It used to exit 0. The run still continues to its end and keeps all results.
+  Campaigns mark such targets as `error` and exit 1. Skipped steps do not count
+  as failures. **Action needed:** review scripts that use `set -e`, `&&` or
+  scheduled jobs that react to exit codes.
+
 ### Fixed: scope, reports and settings
 
 - **Exclusions (`-x`, `EXCLUDE_FILE`) could be bypassed.** Fixed cases: a host
