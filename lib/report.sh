@@ -628,11 +628,13 @@ generate_report() {
 
     printf "${GREEN}Report saved to: ${OUTPUTDIR}/${report_file}${NC}\n"
 
+    local report_rc=0
     if [ "${REPORT_FORMAT}" = "json" ] || [ "${REPORT_FORMAT}" = "both" ]; then
-        generate_json_report "${host}" "${scan_date}" "${duration}"
+        generate_json_report "${host}" "${scan_date}" "${duration}" || report_rc=1
     fi
 
     if [ "${REPORT_HTML}" = "true" ]; then
-        generate_html_report "${host}" "$scan_date" "$duration"
+        generate_html_report "${host}" "$scan_date" "$duration" || report_rc=1
     fi
+    return "${report_rc}"
 }

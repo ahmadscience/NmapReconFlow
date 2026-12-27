@@ -122,6 +122,17 @@ skip_phase() {
     render_dashboard
 }
 
+# Print the steps of this run that failed or timed out, separated by spaces.
+failed_phases() {
+    local phase failed=""
+    for phase in "${SCAN_PHASES[@]}"; do
+        case "${PHASE_STATUS[$phase]:-}" in
+            error|timeout) failed="${failed:+${failed} }${phase}" ;;
+        esac
+    done
+    printf '%s' "${failed}"
+}
+
 save_phase_state() {
     local phase="$1"
     local status="$2"

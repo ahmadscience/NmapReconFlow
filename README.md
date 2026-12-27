@@ -35,7 +35,7 @@ sends network traffic, and the lesson works without Nmap.
 [Report a bug](https://github.com/ahmadscience/NmapReconFlow/issues/new/choose) ·
 [Report a security issue privately](https://github.com/ahmadscience/NmapReconFlow/security/advisories/new)
 
-> **Status:** the current version is 3.0.0-dev. No release has been published.
+> **Version:** 3.0.0. See the [releases](https://github.com/ahmadscience/NmapReconFlow/releases).
 > **Upgrading from 2.x?** [Read the migration notes](CHANGELOG.md).
 > Generated follow-up commands are now saved for review and never run.
 
@@ -198,8 +198,10 @@ printer.example.com
   cannot restore data that was never written.
 - Running the same scan into the same folder again without `--resume` reuses
   finished Nmap files and says so. Choose a new `-o` folder for fresh results.
-- A scan exits 0 when the run reaches its end, even if one step failed. In
-  scripts, check `--recover DIR`, which exits 1 for failed or unfinished steps.
+- A scan exits **0** when no step failed and **1** when a step failed or timed
+  out, or a report could not be saved. A campaign exits **1** if any target had
+  an error. The run still continues to its end and keeps all results. Skipped
+  steps, such as UDP without root, do not change the exit code.
 
 ### Summary Report
 Open `summary.md` and start with [What finished?](docs/READING_REPORTS.md#did-the-work-finish)
