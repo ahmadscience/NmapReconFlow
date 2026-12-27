@@ -111,7 +111,7 @@ usage() {
     echo
     echo 'Try --sample for a short offline lesson. It needs no target or network access.'
     echo 'Follow-up suggestions are saved for review only.'
-    printf "${GREEN}New here? Run ${NC}$(basename "$0") --wizard${GREEN} for guided setup, or see docs/GETTING_STARTED.md${NC}\n\n"
+    printf "${GREEN}New here? Run ${NC}$(basename "$0") --wizard${GREEN} for guided setup, or read https://github.com/ahmadscience/NmapReconFlow${NC}\n\n"
     printf "${RED}Usage: $(basename "$0") -H/--host ${NC}<TARGET-IP>${RED} -t/--type ${NC}<TYPE>\n"
     printf "${RED}       $(basename "$0") -f/--file ${NC}<TARGETS-FILE>${RED} -t/--type ${NC}<TYPE>\n"
     printf "${RED}       $(basename "$0") --explore ${NC}<RESULTS-DIR> [VIEW]\n"
@@ -325,6 +325,11 @@ fi
 # Absolute path: campaign workers cd into per-target directories.
 [ -n "${EXCLUDE_FILE}" ] && EXCLUDE_FILE="$(cd "$(dirname "${EXCLUDE_FILE}")" && pwd -P)/$(basename "${EXCLUDE_FILE}")"
 
+if ! load_exclusions; then
+    echo 'The exclusion list has entries that cannot be enforced. Use IP addresses, CIDR ranges or host names. Nothing was started.' >&2
+    exit 1
+fi
+
 if ! [[ "${CAMPAIGN_PARALLEL}" =~ ^[1-9][0-9]*$ ]]; then
     printf -- "${RED}--parallel must be a positive integer (got '${CAMPAIGN_PARALLEL}').${NC}\n" >&2
     exit 1
@@ -350,6 +355,9 @@ fi
 # Set DNS
 detect_dns_server
 
+# Excluded hostnames also exclude the addresses they point to now.
+resolve_exclusions
+
 # Set output dir
 [ -z "${OUTPUTDIR:-}" ] && OUTPUTDIR="${HOST:-campaign}"
 
@@ -374,6 +382,14 @@ main() {
     # Traps are reset in subshells (campaign workers); re-arm so Ctrl+C or
     # TERM kills this target's tool process groups.
     install_signal_handlers
+
+    # A hostname can point to an excluded address. Single targets were
+    # checked before the output folder was created.
+    local excludedAddress
+    if [ "${SINGLE_TARGET_RUN:-false}" != "true" ] && excludedAddress="$(excluded_address_of "${HOST}")"; then
+        printf '%s resolves to %s, which is on your exclusion list. Not scanned.\n' "${HOST}" "${excludedAddress}"
+        return 1
+    fi
 
     assignPorts "${HOST}"
     init_phases "${TYPE}"
@@ -508,6 +524,11 @@ fi
 
 if is_excluded "${HOST}"; then
     printf "${RED}\n${HOST} is listed in the exclude file (${EXCLUDE_FILE}); refusing to scan.\n${NC}"
+    exit 1
+fi
+if _excluded_address="$(excluded_address_of "${HOST}")"; then
+    printf '%s resolves to %s, which is on your exclusion list (%s). Nothing was scanned.\n' \
+        "${HOST}" "${_excluded_address}" "${EXCLUDE_FILE}" >&2
     exit 1
 fi
 

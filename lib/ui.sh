@@ -254,7 +254,9 @@ nmapProgressBar() {
     fi
 
     local nmap_pid=""
-    if [ ! -e "${outputFile}" ]; then
+    if [ -e "${outputFile}" ]; then
+        printf 'Reusing %s from an earlier run. This step sent no new traffic. For fresh results, choose a new folder with -o.\n' "${outputFile}"
+    else
         # Own process group so timeouts/Ctrl+C kill nmap and its helpers.
         _spawn_group "$@" --stats-every "${refreshRate}s" >"${tmpOutputFile}" 2>&1
         nmap_pid="${SPAWNED_PID}"

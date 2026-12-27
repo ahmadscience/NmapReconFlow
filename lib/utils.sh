@@ -44,15 +44,12 @@ is_cidr() {
 }
 
 # Expand a CIDR range into individual host IPs, one per line, via nmap -sL.
-# Honors EXCLUDE_FILE (nmap --excludefile) when set.
+# The caller checks every address with is_excluded.
 expand_cidr() {
     local spec="$1"
     local -a args=(-n -sL)
     if is_ipv6 "${spec%/*}"; then
         args=(-6 -n -sL)
-    fi
-    if [ -n "${EXCLUDE_FILE:-}" ] && [ -f "${EXCLUDE_FILE}" ]; then
-        args+=(--excludefile "${EXCLUDE_FILE}")
     fi
     ${NMAPPATH:-nmap} "${args[@]}" "${spec}" 2>/dev/null \
         | awk '/Nmap scan report for/{print $NF}'
@@ -76,23 +73,188 @@ ip_in_cidr() {
     [ $(( $(_ip2int "${ip}") & mask )) -eq $(( $(_ip2int "${net}") & mask )) ]
 }
 
-# True if target $1 matches an entry in EXCLUDE_FILE (exact IP/hostname,
-# case-insensitive, or an IPv4 CIDR containing it). '#' comments allowed.
+# Print an IPv6 address as 32 lowercase hex digits, so different spellings of
+# one address compare equal. Returns 1 when it is not a valid address.
+_ip6_hex() {
+    local addr="${1,,}" left right="" group out="" missing=0 i
+    local -a head=() tail=()
+    is_ipv6 "${addr}" || return 1
+    left="${addr}"
+    if [[ "${addr}" == *::* ]]; then
+        left="${addr%%::*}"
+        right="${addr#*::}"
+        [[ "${right}" == *::* ]] && return 1
+    fi
+    IFS=: read -r -a head <<< "${left}"
+    IFS=: read -r -a tail <<< "${right}"
+    missing=$((8 - ${#head[@]} - ${#tail[@]}))
+    if [[ "${addr}" == *::* ]]; then
+        [ "${missing}" -ge 1 ] || return 1
+    else
+        [ "${missing}" -eq 0 ] || return 1
+    fi
+    for ((i = 0; i < missing; i++)); do head+=(0); done
+    for group in "${head[@]}" "${tail[@]}"; do
+        [[ "${group}" =~ ^[0-9a-f]{1,4}$ ]] || return 1
+        printf -v group '%04x' "0x${group}"
+        out+="${group}"
+    done
+    printf '%s' "${out}"
+}
+
+# True if hex address $1 shares its first $3 bits with hex address $2.
+_ip6_prefix_match() {
+    local full=$(($3 / 4)) rest=$(($3 % 4)) shift_by
+    [ "${1:0:full}" = "${2:0:full}" ] || return 1
+    [ "${rest}" -eq 0 ] && return 0
+    shift_by=$((4 - rest))
+    [ $((16#${1:full:1} >> shift_by)) -eq $((16#${2:full:1} >> shift_by)) ]
+}
+
+# Every address the system resolver gives for a hostname, one per line. This
+# is the resolver nmap uses, so /etc/hosts entries count. The configured DNS
+# server is asked too, because its answer can differ.
+resolve_addresses() {
+    local name="$1"
+    {
+        if command -v perl >/dev/null 2>&1; then
+            perl -MSocket=:addrinfo,SOCK_STREAM -e 'alarm 15;
+                my ($err, @found) = getaddrinfo($ARGV[0], "", {socktype => SOCK_STREAM});
+                for (@found) { my ($e, $ip) = getnameinfo($_->{addr}, NI_NUMERICHOST, NIx_NOSERV); print "$ip\n" unless $e; }' \
+                "${name}" 2>/dev/null
+        elif command -v getent >/dev/null 2>&1; then
+            getent ahosts "${name}" 2>/dev/null | awk '{print $1}'
+        fi
+        resolve_hostname "${name}" "${DNSSERVER:-}"
+        echo
+    } | sed 's/%.*//' | awk 'NF && !seen[$0]++'
+}
+
+# Exclusions, parsed once per EXCLUDE_FILE.
+declare -A EXCLUDE_NAMES=()
+declare -a EXCLUDE_HOSTNAMES=() EXCLUDE_NET4=() EXCLUDE_MASK4=() EXCLUDE_HEX6=() EXCLUDE_BITS6=() EXCLUDE_ADDRESSES=()
+EXCLUDE_LOADED=""
+
+# Add one validated IP address or CIDR range to the exclusion tables.
+_exclude_add_address() {
+    local entry="$1" net bits hex mask
+    net="${entry%/*}"
+    if is_ipv4 "${net}"; then
+        bits=32; [[ "${entry}" == */* ]] && bits="$((10#${entry#*/}))"
+        mask=$(( (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
+        EXCLUDE_NET4+=("$(( $(_ip2int "${net}") & mask ))")
+        EXCLUDE_MASK4+=("${mask}")
+    else
+        bits=128; [[ "${entry}" == */* ]] && bits="$((10#${entry#*/}))"
+        hex="$(_ip6_hex "${net}")" || return 1
+        EXCLUDE_HEX6+=("${hex}")
+        EXCLUDE_BITS6+=("${bits}")
+    fi
+    EXCLUDE_ADDRESSES+=("${entry}")
+}
+
+# Read EXCLUDE_FILE: IPs, CIDR ranges and hostnames separated by newlines,
+# commas or spaces, with '#' comments. Returns 1 and explains the first entry
+# it cannot enforce. An ignored exclusion would be scanned, so never skip one.
+load_exclusions() {
+    local entry reason bad=false
+    EXCLUDE_NAMES=() EXCLUDE_HOSTNAMES=() EXCLUDE_ADDRESSES=()
+    EXCLUDE_NET4=() EXCLUDE_MASK4=() EXCLUDE_HEX6=() EXCLUDE_BITS6=()
+    EXCLUDE_LOADED=""
+    [ -n "${EXCLUDE_FILE:-}" ] || return 0
+    [ -r "${EXCLUDE_FILE}" ] || return 1
+    while IFS= read -r entry; do
+        entry="$(target_normalize_entry "${entry}")"
+        reason="$(target_reject_reason "${entry}" "list")"
+        if [ -z "${reason}" ]; then
+            case "$(target_kind "${entry}")" in
+                hostname)
+                    entry="${entry%.}"
+                    EXCLUDE_HOSTNAMES+=("${entry}") ;;
+                *) _exclude_add_address "${entry}" || reason='Not a valid IPv6 address.' ;;
+            esac
+            EXCLUDE_NAMES["${entry,,}"]=1
+        fi
+        if [ -n "${reason}" ]; then
+            printf 'Unsupported exclusion entry: %s (%s)\n' "${entry}" "${reason}" >&2
+            bad=true
+        fi
+    done < <(split_target_entries < "${EXCLUDE_FILE}")
+    ${bad} && return 1
+    EXCLUDE_LOADED="${EXCLUDE_FILE}"
+    return 0
+}
+
+# Also exclude the current addresses of excluded hostnames. Uses DNS, so this
+# runs only before a real scan and never for --dry-run.
+resolve_exclusions() {
+    local name address found
+    for name in "${EXCLUDE_HOSTNAMES[@]}"; do
+        found=false
+        while IFS= read -r address; do
+            is_ipv4 "${address}" || is_ipv6 "${address}" || continue
+            _exclude_add_address "${address}" && found=true
+        done < <(resolve_addresses "${name}")
+        ${found} || log_warning "Excluded name ${name} has no address now. It is excluded by name only."
+    done
+    return 0
+}
+
+# True if target $1 is excluded: the same name, the same address in any
+# spelling, or an address inside an excluded IPv4 or IPv6 range. An unreadable
+# or invalid list counts as excluded, so a mistake never widens the scope.
 is_excluded() {
-    local target="$1" entry
-    [ -n "${EXCLUDE_FILE:-}" ] && [ -f "${EXCLUDE_FILE}" ] || return 1
-    while IFS= read -r entry || [ -n "${entry}" ]; do
-        entry="${entry%%#*}"
-        entry="$(printf '%s' "${entry}" | tr -d '[:space:]')"
-        [ -z "${entry}" ] && continue
-        if [ "$(printf '%s' "${entry}" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "${target}" | tr '[:upper:]' '[:lower:]')" ]; then
-            return 0
-        fi
-        if [[ "${entry}" == */* ]] && ip_in_cidr "${target}" "${entry}"; then
-            return 0
-        fi
-    done < "${EXCLUDE_FILE}"
+    local target="${1%.}" value hex i
+    [ -n "${EXCLUDE_FILE:-}" ] || return 1
+    if [ "${EXCLUDE_LOADED}" != "${EXCLUDE_FILE}" ]; then
+        load_exclusions || return 0
+    fi
+    [ -n "${EXCLUDE_NAMES[${target,,}]:-}" ] && return 0
+    if is_ipv4 "${target}"; then
+        local -a octets=()
+        IFS=. read -r -a octets <<< "${target}"
+        value=$(( (10#${octets[0]} << 24) + (10#${octets[1]} << 16) + (10#${octets[2]} << 8) + 10#${octets[3]} ))
+        for i in "${!EXCLUDE_NET4[@]}"; do
+            [ $((value & EXCLUDE_MASK4[i])) -eq "${EXCLUDE_NET4[i]}" ] && return 0
+        done
+    elif [ "${#EXCLUDE_HEX6[@]}" -gt 0 ] && is_ipv6 "${target}"; then
+        hex="$(_ip6_hex "${target}")" || return 1
+        for i in "${!EXCLUDE_HEX6[@]}"; do
+            _ip6_prefix_match "${hex}" "${EXCLUDE_HEX6[i]}" "${EXCLUDE_BITS6[i]}" && return 0
+        done
+    fi
     return 1
+}
+
+# Print the excluded address that hostname $1 resolves to. Returns 1 when
+# there is none or when $1 is already an address.
+excluded_address_of() {
+    local address
+    [ -n "${EXCLUDE_FILE:-}" ] || return 1
+    { is_ipv4 "$1" || is_ipv6 "$1"; } && return 1
+    while IFS= read -r address; do
+        if is_excluded "${address}"; then
+            printf '%s' "${address}"
+            return 0
+        fi
+    done < <(resolve_addresses "$1")
+    return 1
+}
+
+# Save the excluded addresses of one IP family (4 or 6) for nmap's own
+# --excludefile, so nmap itself refuses them too (for example in a /24 sweep).
+write_nmap_excludes() {
+    local file="$1" family="$2" entry
+    {
+        for entry in "${EXCLUDE_ADDRESSES[@]}"; do
+            if is_ipv4 "${entry%/*}"; then
+                [ "${family}" = 4 ] && printf '%s\n' "${entry}"
+            else
+                [ "${family}" = 6 ] && printf '%s\n' "${entry}"
+            fi
+        done
+        :
+    } > "${file}"
 }
 
 # Test whether the host is pingable, return $nmapType and $ttl
@@ -237,7 +399,15 @@ header() {
         printf "${GREEN}IPv6 target detected; enabling nmap -6${NC}\n"
     fi
 
-    if [[ "${nmapType}" == *"-Pn" ]]; then
+    if [ -n "${EXCLUDE_FILE:-}" ]; then
+        local family=4
+        is_ipv6 "${urlIP:-$HOST}" && family=6
+        write_nmap_excludes ".nmapReconFlow.exclude" "${family}" || \
+            cleanup_and_exit 1 "Cannot save the exclusion list"
+        nmapType="${nmapType} --excludefile .nmapReconFlow.exclude"
+    fi
+
+    if [[ "${nmapType}" == *" -Pn"* ]]; then
         pingable=false
         printf "${NC}\n"
         printf "${YELLOW}No ping detected.. Will not use ping scans!\n"

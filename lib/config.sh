@@ -479,15 +479,17 @@ load_config() {
     return 0
 }
 
+# Print the first IPv4 address of a hostname. Aliases (CNAME) and error text
+# such as NXDOMAIN are not addresses and are ignored.
 resolve_hostname() {
     local hostname="$1"
     local dns_server="${2:-}"
     local result=""
 
     if command -v host >/dev/null 2>&1; then
-        result="$(host -4 -W 1 "${hostname}" ${dns_server} 2>/dev/null | grep "${hostname}" | head -n 1 | awk '{print $NF}')"
+        result="$(host -4 -W 1 "${hostname}" ${dns_server} 2>/dev/null | awk '/ has address /{print $NF; exit}')"
     elif command -v dig >/dev/null 2>&1; then
-        result="$(dig +short -4 "${hostname}" ${dns_server:+@${dns_server}} 2>/dev/null | head -n 1)"
+        result="$(dig +short -4 "${hostname}" ${dns_server:+@${dns_server}} 2>/dev/null | grep -E '^[0-9]+([.][0-9]+){3}$' | head -n 1)"
     elif command -v getent >/dev/null 2>&1; then
         result="$(getent ahostsv4 "${hostname}" 2>/dev/null | head -n 1 | awk '{print $1}')"
     fi

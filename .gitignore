@@ -20,6 +20,7 @@ campaign_summary.md
 progress.md
 .nmapReconFlow.state
 .nmapReconFlow.events
+.nmapReconFlow.exclude
 .nmapReconFlow.keys
 .nmapReconFlow.run
 nmapReconFlow_*.txt
