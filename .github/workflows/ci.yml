@@ -16,6 +16,8 @@ jobs:
           sh -n nmapAutomator.sh
       - name: Offline report preservation tests
         run: python3 -I tests/test_preserve_reports.py
+      - name: Documentation matches the code
+        run: python3 -I tests/test_docs.py
       - name: Install verified ShellCheck release
         env:
           VERSION: v0.12.0

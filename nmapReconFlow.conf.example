@@ -4,6 +4,8 @@
 # Use literal values, absolute paths and true/false. Quote paths with spaces.
 # Keep files with webhook URLs private. Shell expressions are unsupported.
 # All values shown are defaults. Uncomment and modify as needed.
+# Older files may contain TIMEOUT_CAMPAIGN, DEFAULT_SCAN_TYPE, PREFER_FFUF,
+# FFUF_RATE and WPSCAN_THROTTLE. They are accepted but have no effect.
 
 # ============================================================
 # Timeouts (seconds, 0 = no timeout)
@@ -14,7 +16,6 @@
 # TIMEOUT_NMAP_UDP=900          # UDP scan: 15 minutes
 # TIMEOUT_NMAP_VULNS=1200       # Vuln scan: 20 minutes
 # TIMEOUT_RECON_DEFAULT=600     # Per recon tool: 10 minutes
-# TIMEOUT_CAMPAIGN=0            # Entire campaign: no limit
 
 # ============================================================
 # Nmap Rate Limits
@@ -30,12 +31,11 @@
 # ============================================================
 # Scan Behavior
 # ============================================================
-# DEFAULT_SCAN_TYPE=All          # Default scan type
 # DRY_RUN=false                  # Offline settings preview only
 # AUTOPILOT=false                # Run without prompts
 # LIVE_CONTROLS=true             # Terminal keys: p pause, c continue, 1/2/3 speed,
 #                                #   ? help, q stop. Off in autopilot and pipelines.
-# EXCLUDE_FILE=                  # File of IPs / IPv4 CIDRs / hostnames never to scan
+# EXCLUDE_FILE=                  # File of IPs, CIDR ranges and hostnames never to scan
 #                                #   (same as -x/--exclude)
 # SCAN_PROFILE=normal            # stealth|normal|aggressive - preset timing.
 #                                #   stealth:    -T2, max-rate 100,  retries 2, scan-delay 200
@@ -69,8 +69,6 @@
 # ============================================================
 # SKIP_RECON_TOOLS=              # Comma-separated tools to skip (e.g., odat,joomscan)
 # GOBUSTER_THREADS=30            # Gobuster thread count
-# FFUF_RATE=0                    # ffuf requests/sec (0 = unlimited)
-# WPSCAN_THROTTLE=0              # wpscan throttle (ms, 0 = none)
 
 # ============================================================
 # Reporting

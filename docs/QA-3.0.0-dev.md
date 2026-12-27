@@ -81,12 +81,12 @@ Apply one change per folder and inspect each with
 1. **High priority. A previous completion masks a later interruption.**
    Append `4|2026-12-14T00:00:04Z|run|start|type=Full`. The report exits
    0 and retains the first run's type. It should exit 1 and identify the
-   unfinished latest run. See lib/recover.sh lines 50–55.
+   unfinished latest run. See lib/recover.sh lines 50 to 55.
 2. **High priority. An archived partial file is counted as complete in the summary.**
    Write the word `truncated` to `nmap/Port_testhost.nmap.partial.123`.
    The inventory labels it “saved” and the summary claims every file is
    complete with exit 0. It should flag the partial file and return 1.
-   Compare lib/recover.sh lines 122–126 with lib/progress.sh lines 144–154.
+   Compare lib/recover.sh lines 122 to 126 with lib/progress.sh lines 144 to 154.
 3. **Medium priority. A malformed event interrupts the report.**
    Append `4|2026-12-14T00:00:04Z|||`. Bash exits 1 with
    `bad array subscript` at lib/recover.sh line 59. The checker should

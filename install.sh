@@ -184,7 +184,7 @@ install_deps() {
             pacman -Sy --noconfirm bash nmap curl bind iputils perl
             ;;
         *)
-            warn "Unknown distro family '${DISTRO_FAMILY}' — cannot auto-install dependencies"
+            warn "Unknown distro family '${DISTRO_FAMILY}': cannot auto-install dependencies"
             warn "Please manually install: nmap, curl, and DNS utilities"
             return 1
             ;;

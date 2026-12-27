@@ -1,4 +1,4 @@
-# Exports
+# Nmap results as CSV, JSONL, URLs and merged XML
 
 After every scan NmapReconFlow writes `exports/` inside the target directory.
 Campaigns also get an aggregated `campaign_*/exports/` covering all targets.
@@ -25,15 +25,22 @@ Version info from script scans replaces the bare port-scan entry.
 | `services.jsonl` | one JSON object per service | `{"host":"10.10.10.5","port":22,...}` |
 | `cves.csv` | `host,cve,confidence` | `"10.10.10.5","CVE-2021-41773","confirmed"` |
 | `by_service/<service>_<proto>.txt` | `host:port` per service | `by_service/ssh_tcp.txt` |
-| `nmap_merged.xml` | one valid `<nmaprun>` with all scans' `<host>` blocks | — |
+| `nmap_merged.xml` | one valid `<nmaprun>` with all scans' `<host>` blocks | (XML) |
 | `nmap_merged.gnmap` | all scans' grepable lines | `Host: 10.10.10.5 ()	Ports: 22/open/tcp//ssh//...` |
-| `README.txt` | this list, inside the folder | — |
+| `README.txt` | this list, inside the folder | (text) |
 
 `services.csv` columns: `host, port, proto, state, service, version, discovered_in`
 (`discovered_in` is `port_scan`, `script_scan`, `full_scan` or `udp_scan`).
 
+A `|` in a service name or version is written as `/`, because `|` separates
+columns internally. The original text stays in `nmap/`.
+
+Port lists include uncertain states such as `open or filtered`, which are common
+for UDP. Check the `state` column of `services.csv` for confirmed ports.
+
 CVE `confidence` is `confirmed` (vulners on detected versions) or `probable`
-(nmap `vuln` scripts).
+(nmap `vuln` scripts). The label names the source. It does not prove that the
+system is vulnerable.
 
 A service counts as web when nmap names it `http*`, `https*`, `ssl/http*`,
 `http-proxy` or `http-alt`. It gets `https` when the name says so or the port is

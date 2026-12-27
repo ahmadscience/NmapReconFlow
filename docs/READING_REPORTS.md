@@ -111,7 +111,7 @@ The port table adds two columns:
 | Service evidence | `port_table` | Only the conventional name for that port number is known. Treat it as a guess. |
 | Service evidence | `none` | No service name or version was recorded. |
 
-An unlisted port was **not checked**; it is not known to be closed. A port
+An unlisted port was outside the scan or was not reported as open. The report does not say which. A port
 number's usual service name is a convention, not an observation about the
 software that answered. CSV and JSONL exports keep their existing columns for
 compatibility; the extra facts appear in Markdown, HTML, JSON and YAML reports.
@@ -133,15 +133,15 @@ cannot establish that a system is secure.
 
 The line above the table says `997 closed tcp ports`. Add the three open
 rows and you get **1,000 TCP ports**. The report says nothing about ports
-outside that set: an unlisted port was not checked and is not known to be
-closed. The final line counts hosts, so “1 host up” is consistent with three
+outside that set. Scans by NmapReconFlow list only open ports, so a missing
+row can mean closed, filtered or not checked. The final line counts hosts, so "1 host up" is consistent with three
 open ports.
 
 For UDP, nmap often cannot tell whether a port is open or filtered. Those rows
 are shown as **open or filtered** and counted as uncertain. They are not probed
 for a service and are not counted as confirmed open.
 
-## Why does a campaign say “Unknown” or “0”?
+## Why does a campaign say "Unknown" or "0"?
 
 In `campaign_summary.md`, each row describes an overall job. **Done** means
 the job ended successfully. Open the individual `summary.md` to see if a

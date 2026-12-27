@@ -1,4 +1,4 @@
-# NmapReconFlow — Known Errors & Bugs
+# NmapReconFlow: Known Errors & Bugs
 
 ## Critical
 
@@ -22,7 +22,7 @@ Now tracks `nmap_rc` and `timed_out` flag, returns 124 on timeout or nmap's actu
 ### ~~E006: Date arithmetic uses awk with octal-unsafe values~~ FIXED
 All `date '+%H:%M:%S'` arithmetic replaced with `date +%s` (epoch seconds).
 
-### E007: Linux ping timeout — verified not a bug
+### E007: Linux ping timeout: verified not a bug
 Linux `ping -W 1` = 1 second timeout. macOS `ping -t 1` = 1 second. Both correct.
 
 ## Medium

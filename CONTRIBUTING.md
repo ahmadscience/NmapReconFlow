@@ -40,6 +40,7 @@ docs/                   User documentation
 bash tests/run_tests.sh --offline-reports  # synthetic views, progress, recovery and reports
 bash tests/run_tests.sh        # unit tests, no nmap needed
 python3 -I tests/test_preserve_reports.py  # isolated report copies
+python3 -I tests/test_docs.py  # links, options and settings in the docs
 bash tests/e2e.sh              # needs nmap + python3; scans 127.0.0.1:8000
 shellcheck -x -S error nmapReconFlow.sh lib/*.sh install.sh tests/e2e.sh
 ```
@@ -55,6 +56,12 @@ per-phase timings (`# timing:` lines) for diagnosing slow platforms.
 
 Add a unit test for every new function, and an e2e check for every new flag.
 Unit tests run under `set -u`, so initialise any global a function reads.
+
+## Writing documentation
+
+Describe what the code does today and test each command you add. Use plain
+sentences, descriptive headings and link text, and no em or en dashes.
+`tests/test_docs.py` checks links, options and settings.
 
 ## Dependency updates
 
