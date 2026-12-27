@@ -2,7 +2,7 @@
 # NmapReconFlow - Configuration, platform detection, and defaults
 # Based on nmapAutomator by @21y4d
 
-NMAPRF_VERSION="3.0.0-dev"
+NMAPRF_VERSION="3.0.0"
 
 detect_platform() {
     PLATFORM="$(uname -s)"

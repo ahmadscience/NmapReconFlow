@@ -1,10 +1,9 @@
 # NmapReconFlow roadmap
 
-This page records what shipped in the current development version and the
-limits that remain. No release date is assigned. The
+This page records what shipped in version 3.0.0 and the limits that remain. The
 [changelog](CHANGELOG.md) describes the changes that affect existing users.
 
-## Implemented in 3.0.0-dev
+## Implemented in 3.0.0
 
 | Feature | What it does now | Limits |
 | --- | --- | --- |

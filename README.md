@@ -35,7 +35,7 @@ sends network traffic, and the lesson works without Nmap.
 [Report a bug](https://github.com/ahmadscience/NmapReconFlow/issues/new/choose) ·
 [Report a security issue privately](https://github.com/ahmadscience/NmapReconFlow/security/advisories/new)
 
-> **Status:** the current version is 3.0.0-dev. No release has been published.
+> **Version:** 3.0.0. See the [releases](https://github.com/ahmadscience/NmapReconFlow/releases).
 > **Upgrading from 2.x?** [Read the migration notes](CHANGELOG.md).
 > Generated follow-up commands are now saved for review and never run.
 

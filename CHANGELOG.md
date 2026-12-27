@@ -1,12 +1,11 @@
 # Changelog
 
-## 3.0.0-dev
+## 3.0.0
 
-This development version adds flexible target input, separate discovery and
-service identification, incremental progress, read-only recovery, resume
-confirmation, live pause/continue and runtime speed controls. The
-[roadmap](ROADMAP.md#limits-and-known-limits) lists the remaining limits. No
-release has been published yet.
+Version 3.0.0 adds flexible target input, separate discovery and service
+identification, saved progress, read-only recovery, resume confirmation and live
+pause and speed controls. It also fixes exclusions that could be bypassed. The
+[roadmap](ROADMAP.md#limits-and-known-limits) lists the remaining limits.
 
 ### Changed: exit codes
 
@@ -41,7 +40,7 @@ release has been published yet.
 
 ### Upgrading from 2.x
 
-This development version includes breaking changes. No release has been published.
+This version includes breaking changes. Read this list before you upgrade.
 
 - The legacy `nmapAutomator.sh` launcher exits with status 2. Review saved
   shortcuts and scheduled jobs. They will no longer start automatically.
